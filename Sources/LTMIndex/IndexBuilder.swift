@@ -340,7 +340,7 @@ public struct IndexBuilder: Sendable {
         // 是目前分類的結果，不是候選清單本身**——分類可能錯，集合不會少。
         //
         // 已知落在「破壞性」那一格的兩個（**兩個都是 #44 issue body 自己寫出來的**，
-        // 查法：`gh issue view 44 --repo PsychQuant/claude-code-ltm --json body \
+        // 查法：`gh issue view 44 --repo PsychQuantAgent/claude-code-ltm --json body \
         // --jq .body | grep -nE 'invalidatedSources|grouped|truncateSidecar'`）：
         //
         // - `scan.invalidatedSources`：每一批都用放鎖前的集合呼叫 `deleteChunks`

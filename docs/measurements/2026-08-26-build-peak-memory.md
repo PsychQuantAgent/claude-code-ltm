@@ -62,7 +62,7 @@
 量不存在了）；本檔刻意不複述——先前
 複述的那個版本是錯的）。使用者自己
 語料裡最大的 session 檔有 4,322 個可索引 chunk，該檔整個進同一批 ≈ 8.8 MB，
-加上 `VectorSidecar.encode` 同時存活的 `Data` ≈ 18 MB。詳見 [#47](https://github.com/PsychQuant/claude-code-ltm/issues/47)。
+加上 `VectorSidecar.encode` 同時存活的 `Data` ≈ 18 MB。詳見 [#47](https://github.com/PsychQuantAgent/claude-code-ltm/issues/47)。
 
 查法：
 
@@ -203,7 +203,7 @@ chunks 與檔案數，且**沒有對照組**）：
    > |---|---|---|
    > | ``git log 4df4e46..HEAD -- <本檔>`` → 兩筆 | `..HEAD` 是**移動標的**——寫下它的那個 commit 自己就是第三筆，句子在被 commit 的那一刻變假 | 釘死 ref：`git log --oneline 4df4e46..f9987a4^ -- docs/measurements/2026-08-26-build-peak-memory.md \| wc -l` → **1**（第一次更正之前的編輯次數）|
    > | ``再對照 `:526` 那個 throw`` | **裸行號**，而且一開始就指錯（`throw` 在 565）；同一個 commit 在 `IndexBuilder.swift` 明文禁止裸行號 | 改用上表的 `grep -n` |
-   > | ``gh issue view 46 --jq .body`` | `--jq` 不能不帶 `--json`，指令直接失敗 | `gh issue view 46 --repo PsychQuant/claude-code-ltm --json body --jq .body \| grep -A1 加上限` |
+   > | ``gh issue view 46 --jq .body`` | `--jq` 不能不帶 `--json`，指令直接失敗 | `gh issue view 46 --repo PsychQuantAgent/claude-code-ltm --json body --jq .body \| grep -A1 加上限` |
 
 2. **不能**據此重構 scanner——因果尚未定位，重構完記憶體可能照樣隨 chunk 數成長。
    先跑上表最後兩列。

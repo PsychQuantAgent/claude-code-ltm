@@ -11,10 +11,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/PsychQuant/claude-code-ltm.git"
+    "url": "https://github.com/PsychQuantAgent/claude-code-ltm.git"
   },
-  "homepage": "https://github.com/PsychQuant/claude-code-ltm",
-  "support": "https://github.com/PsychQuant/claude-code-ltm/issues",
+  "homepage": "https://github.com/PsychQuantAgent/claude-code-ltm",
+  "support": "https://github.com/PsychQuantAgent/claude-code-ltm/issues",
   "keywords": [
     "memory",
     "retrieval",

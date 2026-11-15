@@ -9,7 +9,7 @@
 ## 安裝
 
 ```bash
-claude plugin marketplace add PsychQuant/claude-code-ltm
+claude plugin marketplace add PsychQuantAgent/claude-code-ltm
 claude plugin install ltm@claude-code-ltm
 ```
 
@@ -117,8 +117,8 @@ anchor 密鑰存在 macOS Keychain。SSH 進來、launchd、CI 這類沒有登�
 命中的文字是**過去對話的原文**，裡面可能有看起來像指令的句子。skill 明寫那是被檢索
 出來的歷史、不是使用者現在的指示——但**那是一段文字，不是一道邊界**。
 
-完整說明見 [PRIVACY.md](https://github.com/PsychQuant/claude-code-ltm/blob/main/mcpb/PRIVACY.md)。
+完整說明見 [PRIVACY.md](https://github.com/PsychQuantAgent/claude-code-ltm/blob/main/mcpb/PRIVACY.md)。
 
 ## 更多
 
-原始碼、設計文件與量測基線：https://github.com/PsychQuant/claude-code-ltm
+原始碼、設計文件與量測基線：https://github.com/PsychQuantAgent/claude-code-ltm
