@@ -12,8 +12,7 @@ public enum LTMCommandLine {
         用法：ltm <子命令> [選項]
 
         子命令：
-          build     掃描語料並建立衍生索引（預設增量）
-          query     對索引下查詢
+          query     在過去的對話裡找字（直接讀原始檔，不需要事先準備）
           mark      把一次互動記成事件——使用歷史唯一的來源
           memory    檢查記憶層事件檔，必要時修剪不可用的紀錄
           mcp       以 MCP server 的身分跑（由 client 啟動，不是給人打的）
@@ -29,10 +28,9 @@ public enum LTMCommandLine {
     public enum ExitCode: Int32 {
         case success = 0
         case usageError = 2
-        case indexStateError = 3
+        case stateError = 3
         case scopeError = 4
         case corpusError = 5
-        case lockHeld = 6
     }
 
     public static func run(arguments: [String]) -> Int32 {
@@ -48,7 +46,9 @@ public enum LTMCommandLine {
             print(usage)
             return ExitCode.success.rawValue
         case "build":
-            return BuildCommand.run(arguments: Array(arguments.dropFirst()))
+            // 用法錯誤的結束碼：還在呼叫它的腳本才會發現。
+            Output.error("✗ `ltm build` 已經不需要了：`ltm query` 直接讀原始對話檔，沒有索引要建。請把它從腳本裡拿掉。")
+            return ExitCode.usageError.rawValue
         case "query":
             return QueryCommand.run(arguments: Array(arguments.dropFirst()))
         case "mark":

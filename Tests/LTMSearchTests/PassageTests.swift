@@ -1,0 +1,82 @@
+import Foundation
+import LTMTestSupport
+import Testing
+
+@testable import LTMSearch
+
+private func passage(_ pieces: [String], _ query: String, limit: Int = Passage.maximumLength) throws -> Passage {
+    Passage.best(
+        of: pieces.map { TurnPiece(origin: nil, text: $0) }, terms: try SearchQuery(parsing: query).terms, limit: limit)
+}
+
+// spectra-scenario: retrieval / A long turn is cut around its matches / A term in the middle
+@Test("長的 turn 截在命中處周圍，兩側都標明截過")
+func cutsAroundTheMatch() throws {
+    let text = String(repeating: "x", count: 2_500) + "flock" + String(repeating: "x", count: 2_495)
+    let result = try passage([text], "flock")
+    #expect(result.text.count <= 600)
+    #expect(result.text.contains("flock"))
+    #expect(text.contains(result.text))
+    #expect(result.isCutBefore && result.isCutAfter)
+}
+
+@Test("放得下就整段回傳，不標截斷")
+func returnsShortTextWhole() throws {
+    #expect(try passage(["the flock decision"], "flock") == Passage(
+        text: "the flock decision", origin: nil, isCutBefore: false, isCutAfter: false))
+}
+
+@Test("挑含最多種詞的那一處，不是第一次出現的地方")
+func prefersTheDensestPlace() throws {
+    let filler = String(repeating: "。", count: 700)
+    let result = try passage(["flock\(filler)flock 與 inode\(filler)inode"], "flock inode")
+    #expect(result.text.contains("flock 與 inode"))
+}
+
+@Test("命中在開頭或結尾時，把額度用在另一側")
+func usesTheWholeLimitAtTheEdges() throws {
+    let filler = String(repeating: "字", count: 2_000)
+    let head = try passage(["鎖" + filler], "鎖")
+    let tail = try passage([filler + "鎖"], "鎖")
+    #expect(head.text.utf16.count == 600 && head.text.hasPrefix("鎖") && !head.isCutBefore && head.isCutAfter)
+    #expect(tail.text.utf16.count == 600 && tail.text.hasSuffix("鎖") && tail.isCutBefore && !tail.isCutAfter)
+}
+
+@Test("其他段落沒有回傳也算截斷；工具欄位標明來源")
+func countsOtherPiecesAsCut() throws {
+    let terms = try SearchQuery(parsing: "zebra").terms
+    let result = Passage.best(
+        of: [TurnPiece(origin: nil, text: "前言"), TurnPiece(origin: "Bash command", text: "grep zebra", isCut: true)],
+        terms: terms)
+    #expect(result == Passage(text: "grep zebra", origin: "Bash command", isCutBefore: true, isCutAfter: true))
+}
+
+@Test("隨機文字：段落逐位元組出現在原文裡、不超過上限、含有命中的詞，截斷標記正確")
+func passagesAreVerbatimOnRandomText() throws {
+    var random = SeededGenerator(seed: 7)
+    let alphabet = ["a", "鎖", "👩‍👩‍👧", "e\u{301}", "\n", " ", "🇹🇼", "\u{200D}", "zebra", "檢索"]
+    for _ in 0..<1_500 {
+        let text = "." + (0..<Int.random(in: 0...80, using: &random)).map { _ in alphabet.randomElement(using: &random)! }.joined()
+            + ["zebra", "檢索"].randomElement(using: &random)!
+            + (0..<Int.random(in: 0...80, using: &random)).map { _ in alphabet.randomElement(using: &random)! }.joined()
+        let limit = Int.random(in: 12...90, using: &random)
+        let result = try passage([text], "zebra 檢索", limit: limit)
+        #expect(result.text.utf16.count <= limit)
+        let whole = Array(text.utf8), part = Array(result.text.utf8)
+        let position = try #require((0...(whole.count - part.count)).first { whole[$0..<($0 + part.count)].elementsEqual(part) })
+        // 逐 scalar 比：詞的後面可能黏著組合符號，那時以字元比會說沒有。
+        #expect(["zebra", "檢索"].contains { result.text.range(of: $0, options: .literal) != nil })
+        if !result.isCutBefore { #expect(position == 0) }
+        if !result.isCutAfter { #expect(whole.suffix(part.count).elementsEqual(part)) }
+        #expect(!result.text.unicodeScalars.contains("\u{FFFD}"))
+    }
+}
+
+@Test("再縮短的段落仍然含有命中的詞，原本就有的截斷標記留著")
+func shortensAroundTheMatch() throws {
+    let text = String(repeating: "前", count: 300) + "flock" + String(repeating: "後", count: 200)
+    let passage = Passage(text: text, origin: "Bash command", isCutBefore: false, isCutAfter: true)
+    let shorter = passage.shortened(to: 60, around: ["flock"])
+    #expect(shorter.text.count <= 60 && shorter.text.contains("flock"))
+    #expect(shorter.origin == "Bash command" && shorter.isCutBefore && shorter.isCutAfter)
+}

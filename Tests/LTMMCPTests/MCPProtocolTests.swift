@@ -9,9 +9,9 @@ import Testing
 
 private let probeTool = MCPTool(
     name: "probe", description: "測試用", inputSchema: ["type": "object"]
-) { arguments in
-    if arguments["explode"] as? Bool == true { throw ProbeFailure() }
-    return "probe-ok:\(arguments["echo"] as? String ?? "")"
+) { call in
+    if call.arguments["explode"] as? Bool == true { throw ProbeFailure() }
+    return "probe-ok:\(call.arguments["echo"] as? String ?? "")\(call.toolUseID ?? "")"
 }
 
 private struct ProbeFailure: Error, CustomStringConvertible {
@@ -54,6 +54,16 @@ func toolsCallReturnsTextContent() {
     let content = payload?["content"] as? [[String: Any]]
     #expect(content?.first?["text"] as? String == "probe-ok:嗨")
     #expect(payload?["isError"] as? Bool == false)
+}
+
+@Test("Claude Code 附在 _meta 裡的識別碼交給工具")
+func toolsCallPassesTheToolUseIdentifier() {
+    let result = respond([
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": ["name": "probe", "arguments": [:] as [String: Any], "_meta": ["claudecode/toolUseId": "toolu_9"]],
+    ])
+    let content = (result?["result"] as? [String: Any])?["content"] as? [[String: Any]]
+    #expect(content?.first?["text"] as? String == "probe-ok:toolu_9")
 }
 
 @Test("工具錯誤走 isError，不走 JSON-RPC error")

@@ -32,7 +32,7 @@ Retrieval SHALL open files under the corpus root for reading only, and no code p
 
 ### Requirement: A query is a set of at most eight literal terms
 
-The query text SHALL be split into terms on white space; text inside a pair of double quotes SHALL form one term including its white space. A term SHALL match by literal occurrence. ASCII letters SHALL match regardless of case. A term that contains Han characters SHALL also match its traditional and its simplified form, computed on the device. Repeated terms SHALL count once. A query with no term, or with more than eight, SHALL be refused with a message that names the reason; terms SHALL NOT be dropped silently.
+The query text SHALL be split into terms on white space; text inside a pair of double quotes SHALL form one term including its white space. A term SHALL match by literal occurrence. ASCII letters SHALL match regardless of case. A term that contains Han characters SHALL also match its traditional and its simplified form, computed on the device. Repeated terms SHALL count once. A query with no term, with more than eight, or with a term longer than 200 characters SHALL be refused with a message that names the reason; terms SHALL NOT be dropped silently.
 
 #### Scenario: Terms are literal and independent
 
@@ -93,7 +93,7 @@ A result SHALL come only from a record whose top-level `type` is `user` or `assi
 
 ### Requirement: The relevance band is the number of query terms a turn lacks
 
-The band of a result SHALL be the number of query terms minus the number of distinct terms its text contains, so band 0 holds the turns that contain every term. Its base score SHALL be the sum of `ln(M / df)` over the terms it contains, where `df` is the number of matching records of this search that contain the term and `M` the number of matching records. Results SHALL be ordered by band, then by base score, highest first, then by timestamp, newest first, then by project and turn identifier. Neither rule takes a configured parameter.
+The band of a result SHALL be the number of query terms minus the number of distinct terms its text contains, so band 0 holds the turns that contain every term. Its base score SHALL be the sum of `ln(M / df)` over the terms it contains, where `df` is the number of lines in the searched files whose raw text contains the term and `M` the number of lines that contain at least one term. Results SHALL be ordered by band, then by base score, highest first, then by timestamp, newest first, then by project and turn identifier. Neither rule takes a configured parameter.
 
 #### Scenario: More terms outrank rarer terms, and rarer terms outrank newer turns
 
@@ -105,8 +105,8 @@ The band of a result SHALL be the number of query terms minus the number of dist
 | Turn | Text contains | Timestamp | Position |
 | ---- | ------------- | --------- | -------- |
 | A | `flock`, `inode` | day 1 | 1 |
-| B | `inode` (1 other turn has it) | day 2 | 2 |
-| C | `flock` (3 other turns have it) | day 9 | 3 |
+| B | `inode` (1 other line has it) | day 2 | 2 |
+| C | `flock` (3 other lines have it) | day 9 | 3 |
 | D | `flock` | day 8 | 4 |
 | E | `flock` | day 7 | 5 |
 

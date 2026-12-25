@@ -138,7 +138,7 @@ enum MemoryCommand {
                 print("    （與上面的清單不同：修剪在獨占鎖內重讀了一次，期間檔案有變動）")
             }
             return LTMCommandLine.ExitCode.success.rawValue
-        } catch LTMService.ServiceError.rootInsideCorpus(let path) {
+        } catch ServiceError.rootInsideCorpus(let path) {
             Output.error(
                 """
                 ✗ 這個路徑落在唯讀語料裡：\(path)
@@ -148,10 +148,10 @@ enum MemoryCommand {
             return LTMCommandLine.ExitCode.corpusError.rawValue
         } catch let error as EventStoreError {
             Output.error("✗ \(describe(error))")
-            return LTMCommandLine.ExitCode.indexStateError.rawValue
+            return LTMCommandLine.ExitCode.stateError.rawValue
         } catch {
             Output.error("✗ \(error)")
-            return LTMCommandLine.ExitCode.indexStateError.rawValue
+            return LTMCommandLine.ExitCode.stateError.rawValue
         }
     }
 
@@ -166,7 +166,7 @@ enum MemoryCommand {
             return LTMCommandLine.ExitCode.success.rawValue
         } catch {
             Output.error("✗ 讀不到 anchor 密鑰：\(error)")
-            return LTMCommandLine.ExitCode.indexStateError.rawValue
+            return LTMCommandLine.ExitCode.stateError.rawValue
         }
     }
 
@@ -191,14 +191,14 @@ enum MemoryCommand {
                     再用 `security` 刪掉 Keychain 裡 service 為 claude-ltm-anchor-key
                     的項目，然後重跑這個命令。
                     """)
-                return LTMCommandLine.ExitCode.indexStateError.rawValue
+                return LTMCommandLine.ExitCode.stateError.rawValue
             }
             try AnchorKeyStore.save(incoming)
             print("✓ 已匯入 anchor 密鑰")
             return LTMCommandLine.ExitCode.success.rawValue
         } catch {
             Output.error("✗ 寫入 Keychain 失敗：\(error)")
-            return LTMCommandLine.ExitCode.indexStateError.rawValue
+            return LTMCommandLine.ExitCode.stateError.rawValue
         }
     }
 

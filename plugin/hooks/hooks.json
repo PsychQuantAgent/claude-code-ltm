@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/ltm-recall-gate.sh",
-            "timeout": 28
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/ltm-recall-reminder.sh",
+            "timeout": 5
           }
         ]
       }

@@ -1,9 +1,6 @@
 import Foundation
 import LTMCore
-import LTMIndex
 import LTMMCP
-import LTMMemory
-import LTMService
 
 /// `ltm mcp` — 以 MCP server 的身分跑，透過 stdio 說 JSON-RPC。
 ///
@@ -43,31 +40,12 @@ enum MCPCommand {
         Claude Desktop）啟動，讀 stdin 一行一則訊息、寫 stdout 一行一則回應。
         手動執行只會看到它停在那裡等 stdin。
 
-        查詢前要先有索引：`ltm build`。
-
-        每次查詢前會先併入新內容。上限預設 20 秒，環境變數 LTM_MCP_REFRESH_SECONDS 可改（正整數秒）；
-        它只在每一批的開頭檢查，所以併入本身也可能超過它。批次預設 200 個 chunk（LTM_BUILD_BATCH_CHUNKS 可改）。
-        沒併完時回應會帶一行「索引落後 N 個來源」；改寫過的來源有上限時一律不併入，要跑 ltm build。
+        每次呼叫直接讀原始對話檔，不需要事先準備。一次最多搜 20 秒，環境變數 LTM_MCP_SEARCH_SECONDS
+        可改（正整數秒）；時間到了會回傳已經找到的，並說還有多少沒搜。
 
         選項：
           -h, --help    顯示本說明
         """
-
-    /// 建立 service。**每次呼叫都重建**——facade 會在查詢前併入新內容，而一個
-    /// 長命的 service 會抓著建立當下的索引狀態。
-    private static func makeService() throws -> LTMService {
-        let corpusRoot =
-            ProcessInfo.processInfo.environment["LTM_CORPUS_ROOT"].map { URL(fileURLWithPath: $0) }
-            ?? CorpusLocation.readOnlyRoot
-        let derivedRoot =
-            ProcessInfo.processInfo.environment["LTM_DERIVED_ROOT"].map { URL(fileURLWithPath: $0) }
-            ?? DerivedLocation.defaultRoot
-        return try LTMService.make(
-            corpusRoot: corpusRoot, derivedRoot: derivedRoot,
-            embedder: try ContextualEmbeddingProvider(), eventStore: nil,
-            anchorKey: try AnchorKeyStore.loadOrCreate(), memoryRoot: nil,
-            clock: CommandSupport.serviceClock())
-    }
 
     static func run(arguments: [String]) -> Int32 {
         if arguments.contains("-h") || arguments.contains("--help") {
@@ -81,48 +59,26 @@ enum MCPCommand {
             return LTMCommandLine.ExitCode.usageError.rawValue
         }
 
-        // 查詢前併入的上限與批次大小在啟動時定一次（#71）。批次比照 recall hook：沒設 `LTM_BUILD_BATCH_CHUNKS`
-        // 時用 200——`LTMService` 每次建立時從環境讀調校參數，所以在這裡設進行程環境。
-        // 設錯的上限用預設、在每個回應裡說出來，不讓工具失敗。
-        let environment = ProcessInfo.processInfo.environment
-        if let batch = RetrievalTool.batchChunksDefault(environment: environment) {
-            setenv("LTM_BUILD_BATCH_CHUNKS", batch, 1)
-        }
-        let budget = RetrievalTool.resolveRefreshBudget(environment: environment)
-        let tools = [
-            RetrievalTool.make(
-                service: makeService, refreshBudget: TimeInterval(budget.seconds), rejections: budget.rejections)
-        ]
-
-        // 逐行讀。MCP 的 stdio 傳輸是一行一則 JSON 訊息。
-        //
-        // **`readLine` 回 nil 代表 stdin 關閉，那時要結束**——不結束的話 client
-        // 退出後這個行程會留下來，而使用者不會知道。
-        while let line = readLine(strippingNewline: true) {
-            guard !line.isEmpty else { continue }
-            guard
-                let response = MCPProtocol.respond(
-                    to: Data(line.utf8), tools: tools,
-                    serverName: "claude-ltm", serverVersion: LTMVersion.current)
-            else { continue }  // notification：不回應
-            // **stdout 是協定通道，不是診斷通道**——寫入失敗不能 `try?` 吞掉：
-            // client 已經關掉 stdout，繼續讀 stdin 只是空轉，該具名結束（#50）。
-            // 合成一次 write：response 與換行分兩次寫，崩在中間會留半則訊息。
-            var framed = response
-            framed.append(Data("\n".utf8))
+        let configuration = RetrievalTool.Configuration(
+            environment: ProcessInfo.processInfo.environment,
+            workingDirectory: FileManager.default.currentDirectoryPath)
+        let server = MCPServer(
+            tools: [RetrievalTool.make(configuration)], name: "claude-ltm", version: LTMVersion.current
+        ) { response in
+            // **stdout 是協定通道**：寫入失敗不能吞掉。client 已經關掉 stdout，繼續讀 stdin 只是空轉，該具名結束（#50）。
+            // 合成一次 write：分兩次寫，崩在中間會留半則訊息。
             do {
-                try FileHandle.standardOutput.write(contentsOf: framed)
+                try FileHandle.standardOutput.write(contentsOf: response + Data("\n".utf8))
             } catch {
-                // 訊息不斷言原因——`NSFileWriteUnknownError` 也涵蓋 ENOSPC/EIO，
-                // 「stdout 已關閉」是沒觀察就寫下的因果；`\(error)` 會把活的
-                // heap 位址印進 client log（batch verify S2）。
-                try? FileHandle.standardError.write(
-                    contentsOf: Data(
-                        "✗ 寫入 stdout 失敗，MCP server 結束：\(error.localizedDescription)\n"
-                            .utf8))
-                return LTMCommandLine.ExitCode.indexStateError.rawValue
+                Output.error("✗ 寫入 stdout 失敗，MCP server 結束：\(error.localizedDescription)")
+                exit(LTMCommandLine.ExitCode.stateError.rawValue)
             }
         }
+        // 一行一則 JSON 訊息。`readLine` 回 nil 代表 stdin 關閉：做完已經收到的呼叫就結束，不留下孤兒行程。
+        while let line = readLine(strippingNewline: true) {
+            if !line.isEmpty { server.receive(Data(line.utf8)) }
+        }
+        server.finish()
         return LTMCommandLine.ExitCode.success.rawValue
     }
 }

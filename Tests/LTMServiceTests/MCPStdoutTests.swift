@@ -1,4 +1,5 @@
 import Foundation
+import LTMTestSupport
 import Testing
 
 /// #50：MCP stdout 關閉時具名結束，不 SIGABRT。
@@ -9,23 +10,11 @@ import Testing
 /// **cannot** be driven，不是 is not driven——兩者在這裡分岔。這條就是那個 driver。
 @Test("MCP stdout 被關掉時具名結束而不是 SIGABRT")
 func mcpExitsNamedWhenStdoutCloses() throws {
-    let binary = try ltmExecutableForMCP()
-    let corpus = FileManager.default.temporaryDirectory
-        .appendingPathComponent("ltm-mcp-epipe-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: corpus) }
-    try FileManager.default.createDirectory(
-        at: corpus.appendingPathComponent("corpus/proj-a"), withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(
-        at: corpus.appendingPathComponent("derived"), withIntermediateDirectories: true)
-
+    let workspace = try LTMWorkspace()
     let process = Process()
-    process.executableURL = binary
+    process.executableURL = try LTMProcess.executable()
     process.arguments = ["mcp"]
-    var environment = ProcessInfo.processInfo.environment
-    environment["LTM_CORPUS_ROOT"] = corpus.appendingPathComponent("corpus").path
-    environment["LTM_DERIVED_ROOT"] = corpus.appendingPathComponent("derived").path
-    environment["LTM_ANCHOR_KEY"] = String(repeating: "ab", count: 32)
-    process.environment = environment
+    process.environment = workspace.environment
 
     let stdin = Pipe()
     let stdout = Pipe()
@@ -142,17 +131,6 @@ func noLegacyStandardStreamWritesInSources() throws {
         """)
 }
 
-private func ltmExecutableForMCP(file: StaticString = #filePath) throws -> URL {
-    // 與 CLICommandTests 的 ltmExecutable 同一個推導：repo root 下的 .build。
-    let root = try repositoryRootForMCP(file: file)
-    for configuration in ["debug", "release"] {
-        let candidate = root.appendingPathComponent(".build/\(configuration)/ltm")
-        if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
-    }
-    struct BinaryNotBuilt: Error {}
-    throw BinaryNotBuilt()
-}
-
 private func repositoryRootForMCP(file: StaticString = #filePath) throws -> URL {
     var directory = URL(fileURLWithPath: "\(file)").deletingLastPathComponent()
     while directory.path != "/" {
@@ -165,4 +143,52 @@ private func repositoryRootForMCP(file: StaticString = #filePath) throws -> URL 
     }
     struct RootNotFound: Error {}
     throw RootNotFound()
+}
+
+private typealias C = SyntheticCorpus
+
+private func call(_ id: Int, _ arguments: [String: Any]) -> String {
+    C.line(["jsonrpc": "2.0", "id": id, "method": "tools/call", "params": ["name": "ltm_query", "arguments": arguments]])
+}
+
+/// stdout 的每一行 → id 與文字。
+private func answers(_ result: LTMProcess.Result) throws -> [Int: String] {
+    var answers: [Int: String] = [:]
+    for line in result.out.split(separator: "\n") {
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        let content = (object["result"] as? [String: Any])?["content"] as? [[String: Any]]
+        answers[try #require(object["id"] as? Int)] = content?.first?["text"] as? String ?? ""
+    }
+    return answers
+}
+
+// spectra-scenario: mcp-query-tool / A call without a Keychain / An empty home
+// spectra-scenario: mcp-query-tool / Calls received before the end of input are answered / One request, then end of input
+@Test("沒有鑰匙圈也沒有密鑰：照樣回答，家目錄什麼都沒多；輸入結束前收到的呼叫都有回應")
+func answersWithoutASecretAndLeavesNoTrace() throws {
+    let workspace = try LTMWorkspace()
+    try workspace.corpus.write([C.user("the zebra decision", id: "t")], to: "P/S1.jsonl")
+    var environment = workspace.environment
+    environment["LTM_ANCHOR_KEY"] = nil
+    let input = [call(1, ["query": "zebra", "all_projects": true]), call(2, ["query": "none", "all_projects": true])]
+    let result = try LTMProcess.run(
+        ["mcp"], environment: environment, input: input.joined(separator: "\n") + "\n", directory: workspace.directory)
+    let answers = try answers(result)
+    #expect(result.code == 0 && answers.count == 2, "\(result.err)")
+    #expect(answers[1]?.contains("the zebra decision") == true && answers[1]?.contains("turn t") == true)
+    #expect(try C.snapshot(of: workspace.home).isEmpty)
+}
+
+@Test("設錯的 LTM_MCP_SEARCH_SECONDS：每個回應都說，錯誤的回應也說；舊索引只在第一個回應說")
+func namesABadLimitInEveryAnswer() throws {
+    let workspace = try LTMWorkspace()
+    try workspace.corpus.write([C.user("zebra")], to: "P/S1.jsonl")
+    let derived = workspace.home.appendingPathComponent(".claude-ltm/derived")
+    try FileManager.default.createDirectory(at: derived, withIntermediateDirectories: true)
+    try Data().write(to: derived.appendingPathComponent("vectors.bin"))
+    let input = [call(1, ["query": "zebra", "all_projects": true]), call(2, ["query": "zebra", "all_projects": true]), call(3, ["query": ""])]
+    let result = try workspace.run(["mcp"], adding: ["LTM_MCP_SEARCH_SECONDS": "soon"], input: input.joined(separator: "\n") + "\n")
+    let answers = try answers(result)
+    #expect((1...3).allSatisfy { answers[$0]?.contains("LTM_MCP_SEARCH_SECONDS") == true && answers[$0]?.contains("soon") == true })
+    #expect(answers[1]?.contains(derived.path) == true && answers[2]?.contains(derived.path) == false)
 }

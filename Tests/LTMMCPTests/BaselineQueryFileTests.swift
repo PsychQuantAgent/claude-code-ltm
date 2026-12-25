@@ -1161,8 +1161,8 @@ func verdictAlphabetIsStatedIdenticallyEverywhere() throws {
     #expect(producers.suffixMismatch.isEmpty, Comment(rawValue: "產生標記後的名字集合與同一行期望值側的 tail 集合不相等（雙向、不空、不重複）：\(producers.suffixMismatch)"))
     #expect(producers.missingProductions.isEmpty, Comment(rawValue: "沒有帶產生標記、且 #expect 第一個引數寫著它的活斷言：\(producers.missingProductions)"))
 
-    // 七個 metadata 欄位名：CorpusScanner 的常數、README 表、查詢檔檔頭三處同一份。
-    let scanner = try String(contentsOf: root.appendingPathComponent("Sources/LTMIndex/CorpusScanner.swift"), encoding: .utf8)
+    // 七個 metadata 欄位名：TurnReader 的常數、README 表、查詢檔檔頭三處同一份。
+    let scanner = try String(contentsOf: root.appendingPathComponent("Sources/LTMSearch/TurnReader.swift"), encoding: .utf8)
     let constantBody = matches(#"static let toolMetadataFields = \[([^\]]*)\]"#, in: scanner).first ?? ""
     let constantFields = matches(#""([a-z_]+)""#, in: constantBody)
     let readmeFieldRow = readme.components(separatedBy: "\n").first { $0.contains("七個 metadata 欄位") && $0.hasPrefix("|") } ?? ""
@@ -1173,14 +1173,14 @@ func verdictAlphabetIsStatedIdenticallyEverywhere() throws {
     // 檔頭那一段的形狀是「`CorpusScanner.toolMetadataFields`：a / b / … / g，各取前 N 字元」，可能跨行（續行的 `#` 在第 0 欄——
     // R10 曾放寬成也接縮排的 `#`，R43 起檔頭行必須從第 0 欄開始、縮排的檔頭行由 `headerStructure` 判紅，R44 DA 指出那個放寬
     // 從此服務一個會紅的形狀、而且是同一個檔裡的第三份檔頭定義，所以收回）。N 不寫死在 regex 裡（R10）：
-    // 截斷長度 `toolMetadataFieldLimit` 從 CorpusScanner 讀，README、腳本檔頭、查詢檔檔頭三處各自對照它，紅在對的地方。
+    // 截斷長度 `toolMetadataFieldLimit` 從 TurnReader 讀，README、腳本檔頭、查詢檔檔頭三處各自對照它，紅在對的地方。
     let headerJoined = joinHeaderContinuations(queryHeader)
     let headerRe = try! NSRegularExpression(pattern: #"toolMetadataFields`：([a-z_/]+)，各取前([0-9]+)字元"#)
     let headerNS = headerJoined as NSString
     let headerMatch = headerRe.firstMatch(in: headerJoined, range: NSRange(location: 0, length: headerNS.length))
     let headerFields = headerMatch.map { headerNS.substring(with: $0.range(at: 1)).split(separator: "/").map(String.init) } ?? []
     let headerLimit = headerMatch.map { headerNS.substring(with: $0.range(at: 2)) } ?? ""
-    let limit = try #require(matches(#"static let toolMetadataFieldLimit = ([0-9]+)"#, in: scanner).first, "CorpusScanner 裡找不到 toolMetadataFieldLimit")
+    let limit = try #require(matches(#"static let toolMetadataFieldLimit = ([0-9]+)"#, in: scanner).first, "TurnReader 裡找不到 toolMetadataFieldLimit")
     // 三處各自的**多重度**也要驗（R25，codex：只用 Set 比對等於放棄多重度，而那正是「七個」這個數字唯一的載體——
     // 常數裡一個重複、一個被刪，`count == 7` 與兩個 Set 比對都還成立，「七個」已經退化成六個而全綠）。
     #expect(constantFields.count == 7 && Set(constantFields).count == 7, Comment(rawValue: "常數：\(constantFields)"))

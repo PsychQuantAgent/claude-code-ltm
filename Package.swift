@@ -2,7 +2,7 @@
 import PackageDescription
 
 // 依賴方向是單向的，且刻意如此：LTMCore 什麼都不依賴，所以 anchor／event
-// 這兩個 canonical 值型別不可能反過來依賴索引或策略。
+// 這兩個 canonical 值型別不可能反過來依賴搜尋或策略。
 //
 // **但依賴圖擋不住「retrieval 繞過 seam 讀事件」**——見下方 LTMQuery 那條的
 // 誠實邊界。這個檔頭先前寫的是「在這個圖裡是編譯錯誤，不是紀律問題」，那句話
@@ -28,7 +28,7 @@ let package = Package(
         .library(name: "LTMMemory", targets: ["LTMMemory"]),
         .library(name: "LTMQuery", targets: ["LTMQuery"]),
         .library(name: "LTMEval", targets: ["LTMEval"]),
-        .library(name: "LTMIndex", targets: ["LTMIndex"]),
+        .library(name: "LTMSearch", targets: ["LTMSearch"]),
         .library(name: "LTMService", targets: ["LTMService"]),
         .executable(name: "ltm", targets: ["ltm"]),
     ],
@@ -64,67 +64,40 @@ let package = Package(
         // 實例：它寫著「七道檢查」撐過了 #14 的兩輪修正，第三輪才被抓到。
         .target(name: "LTMQuery", dependencies: ["LTMCore"]),
         .target(name: "LTMEval", dependencies: ["LTMCore", "LTMMemory", "LTMQuery"]),
-        // 索引層：語料掃描、chunk、FTS5 + 向量。只依賴 LTMCore 的值型別
-        // （`Turn` / `Anchor` / `CorpusReader`），看不到策略也看不到事件儲存。
-        //
-        // 依賴清單刻意只有 LTMCore：索引不得因為「順手」而讀使用歷史——那會讓
-        // 不變式 2（索引是純衍生物）在型別層失去依據。系統庫（SQLite3、
-        // NaturalLanguage、Accelerate）由平台提供，不是套件依賴。
-        .target(name: "LTMIndex", dependencies: ["LTMCore"]),
-        // Facade：唯一同時看得到索引、策略與事件儲存的地方。CLI 與（Stage 2 的）
-        // MCP 都只是它的薄 adapter——邏輯寫進 adapter 就是缺陷，因為那會讓兩個
-        // 介面的行為漂移，而不變式測試只蓋得到其中一邊。
-        // LTMEval 在這條清單裡，是因為**比較模式住在服務層**（見
-        // `wire-evaluation-machinery` 的 Decision「Comparison mode lives in the
-        // service layer, not the CLI」）：交錯器與呈現紀錄都在 LTMEval，而把它們
-        // 搬進 CLI 會讓第二個呼叫端（Stage 2 的 MCP）必須重寫一遍。方向仍然
-        // 單向：LTMEval 只依賴 LTMCore／LTMMemory／LTMQuery，沒有循環。
+        // 搜尋層：直接在對話檔裡找字。只依賴 LTMCore 的值型別（`Turn` / `Anchor` / `CorpusReader`），看不到策略也
+        // 看不到事件儲存——搜尋不得因為「順手」而讀使用歷史。
+        .target(name: "LTMSearch", dependencies: ["LTMCore"]),
+        // Facade：唯一同時看得到搜尋、策略與事件儲存的地方。CLI 與 MCP 都只是它的薄 adapter——邏輯寫進 adapter
+        // 就是缺陷，因為那會讓兩個介面的行為漂移，而不變式測試只蓋得到其中一邊。
+        // LTMEval 在這條清單裡，因為**比較模式住在服務層**：搬進 CLI 會讓第二個呼叫端必須重寫一遍。
         .target(
             name: "LTMService",
-            dependencies: ["LTMCore", "LTMIndex", "LTMQuery", "LTMMemory", "LTMEval"]),
+            dependencies: ["LTMCore", "LTMSearch", "LTMQuery", "LTMMemory", "LTMEval"]),
         // CLI。**不引入 swift-argument-parser**：零第三方依賴是隱私邊界的一部分
         // （每一個依賴都是一條需要自己審的供應鏈），手寫解析的成本遠低於那個代價。
         .target(
-            name: "LTMMCP", dependencies: ["LTMService", "LTMCore", "LTMIndex"]),
+            name: "LTMMCP", dependencies: ["LTMService", "LTMCore", "LTMMemory", "LTMSearch"]),
         // **單一 executable。** MCP server 是 `ltm mcp` 子命令而不是第二個
         // binary——理由在 `Sources/ltm/MCPCommand.swift`：出貨 pipeline 是單
         // binary 假設，餵它兩個只有一個會出貨且不報錯。
         // 宣告刻意留在**一行**：`PackageDependencyTests` 對 `.executableTarget(name: "ltm"`
         // 下字面比對。把它拆行會讓那條測試紅，而放寬那條測試等於讓它不再看著任何東西。
-        .executableTarget(name: "ltm", dependencies: ["LTMService", "LTMCore", "LTMEval", "LTMMCP", "LTMIndex", "LTMMemory"]),
-        // 量測腳本。**是一個 target 而不是 `swiftc` 單檔**：它要用索引層與評估層
-        // 的型別，而單檔編譯只能把 source 檔複製進來——那就是同一件事的第二個
-        // 寫者。`path`/`sources` 指名單一檔案，`scripts/` 下的其他探針不受影響
-        // （除了下面也是 target 的 `scripts/gate-harness`，Swift 的那些刻意保持可獨立 `swiftc`——
-        // 它們不 import 本 package 的任何 module；
-        // `scripts/probes/gate-first-touch.c` 是 C，以唯讀直接開索引，用 `cc` 建置——
-        // 見它的檔頭，#60）。
-        .executableTarget(
-            name: "measure-retrieval",
-            dependencies: ["LTMCore", "LTMEval", "LTMIndex", "LTMService"],
-            // **自己的目錄，所以不需要 `exclude` 清單**（#36 階段 3）。
-            //
-            // 先前 `path: "scripts"` + 一份逐檔列舉的 `exclude`：`sources:` 已經
-            // 指名單檔，但 SwiftPM 仍會對 target 目錄下**任何**未被處理的檔案
-            // 發 warning（實測：拿掉 exclude → 「found 11 file(s) which are
-            // unhandled」）。於是每新增一個探針檔都要回頭改這份清單，而忘記的
-            // 症狀是一則沒人會去讀的 warning。
-            //
-            // 目錄化把那個維護負擔整個拿掉：這個目錄下只有這一個檔，永遠不會有
-            // 第二個東西掉進來。
-            path: "scripts/measure-retrieval"),
-        // #60 的閘 harness：用 ltm 自己的 `IndexDatabase` 路徑跑閘（或 #58 之前的 SQL），只印計數與時間。
-        // 與上面同一個理由是 target 而不是 `swiftc` 單檔：它要 import LTMIndex。自己的目錄，只有一個檔。
-        .executableTarget(name: "gate-harness", dependencies: ["LTMIndex"], path: "scripts/gate-harness"),
+        .executableTarget(name: "ltm", dependencies: ["LTMService", "LTMCore", "LTMEval", "LTMMCP", "LTMQuery", "LTMSearch", "LTMMemory"]),
+        // 量測工具。是 target 而不是 `swiftc` 單檔：它要用搜尋層的型別，複製一份 source 進來就是第二個寫者。
+        // 自己的目錄，所以不需要 `exclude` 清單。
+        .executableTarget(name: "measure-search", dependencies: ["LTMSearch"], path: "scripts/measure-search"),
+        // 測試共用的合成語料與「執行 ltm」。不是產品，出貨的東西不依賴它。
+        .target(name: "LTMTestSupport", path: "Tests/LTMTestSupport"),
         .testTarget(name: "LTMMemoryTests", dependencies: ["LTMCore", "LTMMemory"]),
         .testTarget(name: "LTMQueryTests", dependencies: ["LTMCore", "LTMQuery"]),
-        .testTarget(name: "LTMMCPTests", dependencies: ["LTMMCP", "LTMCore", "LTMService"]),
+        .testTarget(
+            name: "LTMMCPTests", dependencies: ["LTMMCP", "LTMCore", "LTMSearch", "LTMService", "LTMTestSupport"]),
         .testTarget(name: "LTMEvalTests", dependencies: ["LTMCore", "LTMMemory", "LTMQuery", "LTMEval"]),
-        .testTarget(name: "LTMIndexTests", dependencies: ["LTMCore", "LTMIndex"]),
+        .testTarget(name: "LTMSearchTests", dependencies: ["LTMCore", "LTMSearch", "LTMTestSupport"]),
         .testTarget(
             name: "LTMServiceTests",
             dependencies: [
-                "LTMCore", "LTMIndex", "LTMService", "LTMQuery", "LTMMemory", "LTMEval", "ltm",
+                "LTMCore", "LTMSearch", "LTMService", "LTMQuery", "LTMMemory", "LTMEval", "LTMTestSupport", "ltm",
             ]),
     ]
 )

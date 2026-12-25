@@ -48,9 +48,9 @@
 #      （fd 耗盡）走不到它，分支本身由測試用把 `3< <(…)` 換成不存在路徑的 mutant 複本驅動（R23：R16–R22 版標「無臂：重現不出來」，
 #      與 R20 對兩個迴圈退回的同一句）。
 #   白名單：HOME、LC_ALL、LANG、TMPDIR、LTM_BIN、LTM_BASELINE_QUERIES、以及 ltm 自己讀的 CLAUDE_CONFIG_DIR、LTM_ANCHOR_KEY、
-#   LTM_ANCHOR_KEY_SERVICE、LTM_BUILD_BATCH_CHUNKS、LTM_BUILD_MEMORY_BUDGET_MB、LTM_CORPUS_ROOT、LTM_DERIVED_ROOT、LTM_MEMORY_ROOT、
-#   LTM_MCP_REFRESH_SECONDS（#71；只有 `ltm mcp` 讀）、LTM_TEST_CLOCK_STEP_SECONDS（R14 版只傳三個 LTM_*，指向受控索引的量測會靜默量到真索引，R15）。白名單裡的東西**原樣轉發**：
-#   呼叫端殘留的 `LTM_DERIVED_ROOT` 會讓這一輪量到別棵索引而指紋不變（指紋只認查詢集）、rc 0；`LTM_ANCHOR_KEY` 值錯 → 事件全
+#   LTM_ANCHOR_KEY_SERVICE、LTM_CORPUS_ROOT、LTM_DERIVED_ROOT（#91 起只用來找舊索引、提醒可以刪）、LTM_MEMORY_ROOT、
+#   LTM_MCP_SEARCH_SECONDS 與 CLAUDE_CODE_SESSION_ID（只有 `ltm mcp` 讀）（R14 版只傳三個 LTM_*，指向受控語料的量測會靜默量到真語料，R15）。白名單裡的東西**原樣轉發**：
+#   呼叫端殘留的 `LTM_CORPUS_ROOT` 會讓這一輪量到別份語料而指紋不變（指紋只認查詢集）、rc 0；`LTM_ANCHOR_KEY` 值錯 → 事件全
 #   orphan 而 rc 0（.claude/rules/anchor-key-in-probes.md）；PATH 上的 python3 被換掉 → 查詢集上該行程的 stdout（揭露），而且它可以
 #   先把 fd 3 讀光再交給真的 python3 → 指紋是**空集合**的、每一列照量、rc 0（完整性，R18）——所以有非註解行卻算出空集合的指紋
 #   → 70（有臂；擋的只是「讀光」這一種，wrapper 改成回傳任意合形狀的指紋仍然過，那是 PATH 的信任問題不是本腳本的）；`/usr/bin/env`
@@ -151,11 +151,11 @@
 # 126；不支援。呼叫端用哪個 bash 都會被換成 `/bin/bash`（shebang 本來就是它）。
 # 指紋揭露什麼：見 docs/measurements/README.md 的量測段（單一版本，這裡不複述——R8 抓到兩份漂移、R12 抓到這裡又複述了一半）。
 #
-# 為什麼這麼小氣：這支腳本會在 Claude Code session 裡被跑。今天會進索引的是逐字稿裡的純字串
+# 為什麼這麼小氣：這支腳本會在 Claude Code session 裡被跑。今天搜得到的是逐字稿裡的純字串
 # `message.content`（使用者鍵入的 prompt 常是這一種，整段）、`text` block（使用者輸入、Claude 的散文）
-# 與 tool_use 的七個 metadata 欄位（`CorpusScanner.toolMetadataFields`，含 Bash 的 `command=`／
+# 與 tool_use 的七個 metadata 欄位（`TurnReader.toolMetadataFields`，含 Bash 的 `command=`／
 # `description=`、`ltm_query` MCP 工具的 `query=`）。Bash 的 stdout 是 tool_result、
-# 今天不被索引——但 Claude 引述輸出的那句散文一定被索引。印了查詢字串，就等著被引述（#63 的 root cause）。
+# 今天搜不到——但 Claude 引述輸出的那句散文一定搜得到。印了查詢字串，就等著被引述（#63 的 root cause）。
 #
 # verdict（封閉字母表；只有這幾個，不得類推。四處列舉——本檔頭的「error tokens」行、docs/measurements/README.md、
 # 測試的 errorTokens、程式碼裡的 `error(...)` 輸出點——由 Tests/LTMMCPTests/BaselineQueryFileTests.swift 的同步測試
@@ -179,16 +179,17 @@
 #                    json＝輸出不是 JSON；shape＝JSON 不是陣列、或**前 k 個**元素不是帶字串 snippet 的物件（第 k+1 筆不看，R8）；
 #                    judge＝judge 自己掛了、印了不合形狀的東西、或這條查詢的 bytes 不是合法 UTF-8（R15：surrogate 永遠對不上
 #                    snippet 的真 Unicode，會安靜地判 clean）。
-# `tool=<n>` 是前 k 名裡含 `⟨tool ` 的 snippet 數。它**不是**污染訊號，只是給 #62 前後比較看的觀察值——
+# `tool=<n>` 是前 k 名裡含 `⟨tool ` 的 snippet 數。它**不是**污染訊號；#91 起 snippet 是逐字原文、不再帶這個標記，所以恆為 0，
+# 除非對話本身寫了它。與更早的紀錄不可比——
 # 理由、誠實邊界、第一版判準為何被換掉，只有一份，在 docs/measurements/README.md 的 `tool=<n>` 段（這裡不複述）。
 #
-# `self` 會漏什麼（這份清單必然不完整）：查詢原文**跨過** metadata 欄位 200 字元截斷的命令——前綴進了
-# 索引、會靠它排名，self 卻判 clean（完全落在截斷之後的則不在索引裡、也不會靠它排名）；空白與大小寫
+# `self` 會漏什麼（這份清單必然不完整）：查詢原文**跨過** metadata 欄位 200 字元截斷的命令——前綴搜得到、
+# 會靠它排名，self 卻判 clean（完全落在截斷之後的則搜不到、也不會靠它排名）；空白與大小寫
 # 以外的改寫（全形／半形、標點、換序）；
 # 反過來，語料裡本來就逐字含這串字的**實質** turn 會被判 self——那不是污染，是正常召回，self 分不出來。
 # 要分，只能在 Claude Code 之外的 shell 讀命中內容。
 #
-# <ms>：ltm 行程 fork→exit 的 monotonic 牆鐘（含 process 啟動、查詢前的增量併入、檢索、輸出），
+# <ms>：ltm 行程 fork→exit 的 monotonic 牆鐘（含 process 啟動、掃描、輸出），
 # 不含 judge。單一樣本、沒有暖身；第 1 列是否系統性偏高**沒有量過**（要量：同一集合連跑兩次、比第 1 列），
 # 比較各列前先看這點。跟舊紀錄的命令
 # （`.build/release/ltm query "$q" --k 5`，單一 project、無 --json）量的不是同一件事，
@@ -231,7 +232,7 @@
 #   靠這句話立起來的）——所以不要用 `flock <file> 本腳本` 這種把鎖寄託在繼承 fd 上的呼叫法（R21）。
 builtin trap - DEBUG ERR RETURN EXIT
 builtin set +x
-LTM_MB_WHITELIST="HOME LC_ALL LANG TMPDIR LTM_BIN LTM_BASELINE_QUERIES CLAUDE_CONFIG_DIR LTM_ANCHOR_KEY LTM_ANCHOR_KEY_SERVICE LTM_BUILD_BATCH_CHUNKS LTM_BUILD_MEMORY_BUDGET_MB LTM_CORPUS_ROOT LTM_DERIVED_ROOT LTM_MEMORY_ROOT LTM_MCP_REFRESH_SECONDS LTM_TEST_CLOCK_STEP_SECONDS"
+LTM_MB_WHITELIST="HOME LC_ALL LANG TMPDIR LTM_BIN LTM_BASELINE_QUERIES CLAUDE_CONFIG_DIR LTM_ANCHOR_KEY LTM_ANCHOR_KEY_SERVICE LTM_CORPUS_ROOT LTM_DERIVED_ROOT LTM_MEMORY_ROOT LTM_MCP_SEARCH_SECONDS CLAUDE_CODE_SESSION_ID"
 case "${LTM_MB_CLEAN-}" in
     "$$")
         { IFS= read -t 10 -r -d '' kv && [ "$kv" = "LTM_MB_FD3=$$" ]; } 2>/dev/null <&3 || { echo "白名單沒有經 fd 3 到達（頭標記缺、值錯或讀取逾時）" >&2; exit 70; }

@@ -54,7 +54,7 @@ When `LTM_RECALL_STATS_FILE` is set the hook SHALL append one line per invocatio
 
 ### Requirement: The cue file is a plain-text enumeration that documents its own miss cost
 
-The cue file SHALL be UTF-8 text with one POSIX extended regular expression per line. Lines that are empty or begin with `#` SHALL be ignored. The hook SHALL read the file at the path in `LTM_RECALL_CUES` when set, else `${CLAUDE_PLUGIN_ROOT}/hooks/recall-cues.txt`. The path SHALL be a **regular file**: anything else is treated as unreadable, because reading a fifo could block the prompt. The shipped file's header comment SHALL state that the list is an enumeration, that it will miss prompts that refer to the past in other words, and that the cost of a miss is that the model is not reminded. When the file cannot be read the hook SHALL treat every prompt as no match and SHALL write one line to standard error naming the path.
+The cue file SHALL be UTF-8 text with one POSIX extended regular expression per line. Lines that are empty or begin with `#` SHALL be ignored. The hook SHALL read the file at the path in `LTM_RECALL_CUES` when set, else `${CLAUDE_PLUGIN_ROOT}/hooks/recall-cues.txt`. The path SHALL be a **regular file**: anything else is treated as unreadable, because reading a fifo could block the prompt. The shipped file's header comment SHALL state that the list is an enumeration, that it will miss prompts that refer to the past in other words, that the cost of a miss is that the model is not reminded, and that the anchors `^` and `$` must not be used, because the first stage matches the whole input. When the file cannot be read the hook SHALL treat every prompt as no match and SHALL write one line to standard error naming the path.
 
 #### Scenario: Custom cue file overrides the shipped one
 
@@ -77,6 +77,21 @@ The cue file SHALL be UTF-8 text with one POSIX extended regular expression per 
 - **GIVEN** `LTM_RECALL_CUES` set to `/nonexistent/cues.txt`
 - **WHEN** the prompt `上次那件事` is submitted
 - **THEN** standard output is empty and standard error contains `/nonexistent/cues.txt`
+
+### Requirement: Session start reminds Claude that recall exists
+
+The plugin SHALL register a `SessionStart` hook that prints one line to stdout naming the `ltm_query` tool, saying that it takes a few short terms, and saying that prompts which refer to the past are pointed out again, for every `source` value (`startup`, `resume`, `clear`, `compact`). The hook SHALL run no query and SHALL exit 0 within 5 seconds.
+
+#### Scenario: Resume also reminds
+
+- **WHEN** a session starts with `source` equal to `resume`
+- **THEN** the hook prints exactly one line containing `ltm_query`
+
+##### Example: Every source
+
+- **GIVEN** the sources `startup`, `resume`, `clear` and `compact`
+- **WHEN** the hook runs for each
+- **THEN** each run prints exactly one line containing `ltm_query`
 
 ## REMOVED Requirements
 

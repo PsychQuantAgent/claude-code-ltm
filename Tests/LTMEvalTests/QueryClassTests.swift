@@ -3,6 +3,7 @@ import Testing
 
 @testable import LTMEval
 
+// spectra-scenario: strategy-comparison / Class label is assigned from a closed set / Class assignment
 @Test(arguments: [
     ("釘選", QueryClass.cjk2char),
     ("釘選版", QueryClass.cjk3char),

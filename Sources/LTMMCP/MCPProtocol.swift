@@ -10,7 +10,7 @@ import Foundation
 /// 那比審一個 SDK 便宜。
 ///
 /// **誠實邊界**：這是 MCP 的一個**子集**，不是完整實作。沒有 resources、沒有
-/// prompts、沒有 sampling、沒有 notification。缺的東西是具名的，不是「還沒測到
+/// prompts、沒有 sampling，收得懂的 notification 只有取消（在 `MCPServer`）。缺的東西是具名的，不是「還沒測到
 /// 的洞」——一個宣稱實作了 MCP 的東西若少了這些，讀者會以為它們壞了而不是沒有。
 public enum MCPProtocol {
     /// 本 server 宣告的協定版本。
@@ -20,8 +20,11 @@ public enum MCPProtocol {
     ///
     /// 回 `nil` 代表**這則訊息不需要回應**（JSON-RPC 的 notification：沒有 `id`）。
     /// 對 notification 回一則訊息是協定違規，而且會讓某些 client 掛住。
+    ///
+    /// - Parameter isCancelled: 交給工具，讓跑到一半的工作可以停下來。
     public static func respond(
-        to line: Data, tools: [MCPTool], serverName: String, serverVersion: String
+        to line: Data, tools: [MCPTool], serverName: String, serverVersion: String,
+        isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> Data? {
         guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
             // **解析不出來時仍然要回錯誤**，而且 id 用 null——client 才知道它送的
@@ -52,7 +55,7 @@ public enum MCPProtocol {
                 "result": ["tools": tools.map(\.descriptor)],
             ])
         case "tools/call":
-            return callTool(object: object, id: id, tools: tools)
+            return callTool(object: object, id: id, tools: tools, isCancelled: isCancelled)
         default:
             return encode([
                 "jsonrpc": "2.0", "id": id,
@@ -61,7 +64,9 @@ public enum MCPProtocol {
         }
     }
 
-    private static func callTool(object: [String: Any], id: Any, tools: [MCPTool]) -> Data? {
+    private static func callTool(
+        object: [String: Any], id: Any, tools: [MCPTool], isCancelled: @escaping @Sendable () -> Bool
+    ) -> Data? {
         let params = object["params"] as? [String: Any] ?? [:]
         let name = params["name"] as? String ?? ""
         guard let tool = tools.first(where: { $0.name == name }) else {
@@ -70,9 +75,13 @@ public enum MCPProtocol {
                 "error": errorObject(-32602, "Unknown tool: \(name)"),
             ])
         }
-        let arguments = params["arguments"] as? [String: Any] ?? [:]
+        // Claude Code 把這次呼叫的 tool-use 識別碼放在 `_meta`，工具用它認出正在進行的對話。
+        let call = MCPCall(
+            arguments: params["arguments"] as? [String: Any] ?? [:],
+            toolUseID: (params["_meta"] as? [String: Any])?["claudecode/toolUseId"] as? String,
+            isCancelled: isCancelled)
         do {
-            let text = try tool.run(arguments)
+            let text = try tool.run(call)
             return encode([
                 "jsonrpc": "2.0", "id": id,
                 "result": ["content": [["type": "text", "text": text]], "isError": false],
@@ -100,6 +109,22 @@ public enum MCPProtocol {
     }
 }
 
+/// 一次工具呼叫。
+public struct MCPCall {
+    public let arguments: [String: Any]
+    /// Claude Code 給這次呼叫的識別碼。別的 client 不一定有。
+    public let toolUseID: String?
+    public let isCancelled: @Sendable () -> Bool
+
+    public init(
+        arguments: [String: Any], toolUseID: String? = nil, isCancelled: @escaping @Sendable () -> Bool = { false }
+    ) {
+        self.arguments = arguments
+        self.toolUseID = toolUseID
+        self.isCancelled = isCancelled
+    }
+}
+
 /// 一個 MCP tool。
 public struct MCPTool: Sendable {
     public let name: String
@@ -108,11 +133,11 @@ public struct MCPTool: Sendable {
     /// bytes——**不是為了效率，是為了讓 `MCPTool` 能跨 concurrency 邊界**。
     public let inputSchemaData: Data
     /// 執行。回傳的字串就是給 client 的 text content。
-    public let run: @Sendable ([String: Any]) throws -> String
+    public let run: @Sendable (MCPCall) throws -> String
 
     public init(
         name: String, description: String, inputSchema: [String: Any],
-        run: @escaping @Sendable ([String: Any]) throws -> String
+        run: @escaping @Sendable (MCPCall) throws -> String
     ) {
         self.name = name
         self.description = description

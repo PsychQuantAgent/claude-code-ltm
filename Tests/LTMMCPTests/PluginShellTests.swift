@@ -123,7 +123,7 @@ func hooksManifestRegistersBothEventsWithExecutableScripts() throws {
     let manifest = try json(at: "plugin/hooks/hooks.json")
     let hooks = try #require(manifest["hooks"] as? [String: Any])
     for (event, script, timeout) in [
-        ("UserPromptSubmit", "ltm-recall-gate.sh", 28), ("SessionStart", "ltm-session-start.sh", 5),
+        ("UserPromptSubmit", "ltm-recall-reminder.sh", 5), ("SessionStart", "ltm-session-start.sh", 5),
     ] {
         let groups = try #require(hooks[event] as? [[String: Any]], Comment(rawValue: event))
         let entries = try #require(groups.first?["hooks"] as? [[String: Any]], Comment(rawValue: event))

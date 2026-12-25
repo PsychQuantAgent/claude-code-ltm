@@ -85,11 +85,8 @@ enum MarkCommand {
             // 輸出會進 shell 歷史。
             print("✓ 已記 \(chosen[0].kind.rawValue)：第 \(rank) 筆，turn \(anchor.turnID)")
             return LTMCommandLine.ExitCode.success.rawValue
-        } catch let error as LTMService.ServiceError {
-            return QueryCommand.report(error)
         } catch {
-            Output.error("✗ \(error)")
-            return LTMCommandLine.ExitCode.indexStateError.rawValue
+            return CommandSupport.report(error)
         }
     }
 }

@@ -3,6 +3,11 @@
 每一份紀錄自己寫明它涵蓋什麼、不涵蓋什麼；引用時**指名出處**（CLAUDE.md 誠實邊界）。
 本檔只放跨紀錄共用的規則。
 
+**2026-12-25（#91）起沒有索引了**，查詢當下直接讀原始對話檔。本檔與更早的紀錄裡「進索引／被索引」的意思是「之後的查詢
+搜得到」；規則不變，因為判準一直是「字串會不會落進搜得到的欄位」。那之前的檢索與耗時數字量的是索引版，不能拿來和現在的
+比，也不能用來宣稱現在的表現；直接搜尋的紀錄是 `2026-12-25-direct-transcript-search.md`。只服務索引的量測工具（`measure-retrieval`、
+`gate-harness`、`measure-build-memory.sh`、`probes/gate-*`）隨索引移除，要重跑舊紀錄就 checkout 該紀錄寫的 commit。
+
 ## 基準查詢使用規則（#63）
 
 ### 為什麼需要規則
@@ -15,22 +20,23 @@
 
 ### 什麼會進索引（判準，不是清單）
 
-判準是「這個字串會不會落進 `CorpusScanner.indexableText` 讀的欄位」。今天那些欄位是：
+判準是「這個字串會不會落進 `TurnReader.pieces` 讀的欄位」。今天那些欄位是：
 
-| 逐字稿裡的位置 | 進索引？ | 查法 |
+| 逐字稿裡的位置 | 搜得到？ | 查法 |
 |---|---|---|
-| `message.content` 是**純字串**（使用者鍵入的 prompt 常是這一種） | **會**，整段、不截斷 | `Sources/LTMIndex/CorpusScanner.swift` 的 `indexableText` 第一行 `if let text = content as? String`。結構普查（只印計數；掃 `~/.claude/projects/**/*.jsonl`，留頂層 `type` 為 user／assistant 的紀錄，統計 `message.content` 是字串還是陣列）：2026-09-07 全語料 user 紀錄約 8% 走這條路 |
-| `text` block（使用者輸入、Claude 的散文、compaction 摘要） | **會**，全文 | 同檔 `indexableText`，`case "text"`。compaction 摘要那句的查法：掃 `~/.claude/projects/**/*.jsonl` 含 `isCompactSummary` 的行、統計頂層 `type`——全部是 `user`，所以通得過 `chunk(from:)` 的 user/assistant 守衛（只印計數，不讀內容） |
-| `tool_use` 的工具名＋七個 metadata 欄位：`command` / `file_path` / `path` / `pattern` / `query` / `url` / `description`，各取前 200 字元 | **會**（沒有任何 metadata 欄位時只有工具名，也會） | 同檔 `toolMetadataFields`（封閉列舉，隨該常數變動；改它就要回來改這段）與 `toolUseMetadata`（工具名先進 `pieces`） |
-| `tool_result` 的內容（Bash 的 stdout、`Read` 讀到的檔案） | 今天**不會**，只記 `⟨tool_result ok\|error⟩` 標記；**整則只有 tool_result 的 turn 連標記都不進**——不產出 chunk（#67：block 陣列裡至少一個 `tool_result`、沒有 `tool_use`、`text` block 正規化後都是空的；其他型別的 block 不算） | 同檔 `case "tool_result"` 與 `isToolResultOnly`；`Tests/LTMIndexTests/CorpusScannerTests.swift` 的「tool_result 只記成敗，不記內容」、「混合 turn 裡的 tool_result 經過 chunk(from:) 也只留成敗」與「只有 tool_result 的 turn 不產出 chunk」那一組。**這是 #6 追蹤中的決定，可能改變** |
+| `message.content` 是**純字串**（使用者鍵入的 prompt 常是這一種） | **會**，整段、不截斷 | `Sources/LTMSearch/TurnReader.swift` 的 `pieces` 第一行 `if let text = content as? String`。結構普查（只印計數；掃 `~/.claude/projects/**/*.jsonl`，留頂層 `type` 為 user／assistant 的紀錄，統計 `message.content` 是字串還是陣列）：2026-09-07 全語料 user 紀錄約 8% 走這條路 |
+| `text` block（使用者輸入、Claude 的散文、compaction 摘要） | **會**，全文 | 同檔 `pieces`，`case "text"`。compaction 摘要那句的查法：掃 `~/.claude/projects/**/*.jsonl` 含 `isCompactSummary` 的行、統計頂層 `type`——全部是 `user`，所以通得過 `read` 的 user/assistant 守衛（只印計數，不讀內容） |
+| `tool_use` 的工具名＋七個 metadata 欄位：`command` / `file_path` / `path` / `pattern` / `query` / `url` / `description`，各取前 200 字元 | **會**（沒有任何 metadata 欄位時只有工具名，也會） | 同檔 `toolMetadataFields`（封閉列舉，隨該常數變動；改它就要回來改這段）與 `pieces` 的 `case "tool_use"`。**`ltm_query` 自己的呼叫例外，整個不收**（`isOwnQuery`，#62） |
+| `tool_result` 的內容（Bash 的 stdout、`Read` 讀到的檔案） | 今天**不會** | 同檔 `pieces` 沒有收它；`Tests/LTMSearchTests/TurnReaderTests.swift` 的「只有 tool_result 的紀錄不是誰說的話；夾著文字時算，但工具輸出仍然搜不到」。**這是 #6 追蹤中的決定，可能改變** |
 | `tool_use` 的其他欄位（Write 的 `content`、Edit 的 `old_string`／`new_string`、Agent 的 `prompt`） | 今天**不會** | 不在 `toolMetadataFields` 裡（同上，隨常數變動） |
-| `thinking`／`image`／`document` block；頂層 `toolUseResult`；非 user/assistant 的紀錄（`attachment`、`system`） | 不會 | `indexableText` 的 `default: continue`；`chunk(from:)` 只讀 user/assistant 的 `message.content` |
+| `thinking`／`image`／`document` block；頂層 `toolUseResult`；非 user/assistant 的紀錄（`attachment`、`system`） | 不會 | `pieces` 的 `default: continue`；`read` 只讀 user/assistant 的 `message.content` |
 
 所以真正危險的動作是：查詢出現在 **Bash 命令列**（`echo`、`ltm query <q>`、`grep <q>`）、
 **`ltm_query` MCP 工具的 `query=`**（`Sources/LTMMCP/RetrievalTool.swift` 的 input 欄位名就是
 `query`）、任何工具呼叫的 **`description=`**、`Grep` 的 **`pattern=`**，以及**被貼進或引述進對話**
 （那是 `text` block）。`cat`／`Read` 查詢檔的輸出本身今天不進索引——但 Claude 看到之後引述它的
-那句散文一定進，而且 #6 隨時可能把 tool payload 收進來——所以規則把邊界劃在 jsonl，不劃在索引。
+那句散文一定進，而且 #6 隨時可能把 tool payload 收進來——所以規則把邊界劃在 jsonl，不劃在今天搜得到的欄位
+（`ltm_query` 的 `query=` 今天搜不到，照樣不要餵它）。
 
 ### 查詢集在哪、怎麼用
 
@@ -125,7 +131,7 @@
   `message.content` 是純字串且含 `⟨tool ` 的筆數（只印計數）。
   第一版的判準是「含 `⟨tool ` 或含 `ltm query`」就 dirty；#63 verify R2 指出那量的是
   「有沒有工具 chunk」不是「這條查詢被自己污染了沒有」，於是改成把命中拿去跟查詢比對。
-- `<ms>` 是 `ltm` 行程 fork→exit 的 monotonic 牆鐘（含 process 啟動、查詢前的增量併入、檢索、
+- `<ms>` 是 `ltm` 行程 fork→exit 的 monotonic 牆鐘（含 process 啟動、掃描、
   輸出；不含 judge），單一樣本、無暖身；第 1 列是否系統性偏高沒有量過（要量：同一集合連跑兩次、比第 1 列）。
 
 ### 三條規則
@@ -183,7 +189,7 @@
    例如 `grep '^#' <f> | cat`；或 `git`、`python3 open()` 這類不是讀取命令的形式）。**不登記不等於安全**：`cat <f> | cat`、`git show HEAD:<f>`
    都不登記，卻把整份檔印進 stdout 與 context——條件是「不登記**而且**不印出非註解行」（R41 logic：R40 版寫「只能用不登記的讀法」，讀起來像充分條件）。
    這條管道也不只寫 jsonl：attachment 把全檔放回模型的 context（R41 security：模型只看過 3 行檔頭，attachment 帶了 12 行），而 compaction
-   摘要會被索引（上表；`CorpusScanner` 沒有排除 `isCompactSummary`）——下一次摘要就可能把查詢帶進被索引的欄位。R41 security 的重現：只經
+   摘要會被索引（上表；`TurnReader` 沒有排除 `isCompactSummary`）——下一次摘要就可能把查詢帶進被索引的欄位。R41 security 的重現：只經
    attachment 進 context 的內容，2 則摘要都沒帶出；模型以 `cat` 輸出看過的內容，1 則裡帶出 1 次；`3a2ceb7e…` 的 8 則摘要都是 0/8（R41 logic）。
    R37–R39 只量了「讀檔之後改檔」會帶出什麼，沒有人量過 compaction。
    所以**規則 1 原本寫的檔頭讀法 `grep '^#'` 就會打開這條管道**，改成 `grep '^#' <f> | cat` 就不會（依賴 harness 怎麼解析命令；
@@ -813,7 +819,7 @@
   根本立不起來」。判準：一個條目只要短到會出現在**一般中文技術散文**裡，就沒有任何規則守得住它——人寫字時
   不會、也不該先查它是不是某個查詢。量法（只印計數、不印內容）：逐條非註解行，數它逐字出現在工作樹各檔與
   通過的測試輸出裡的次數。R26 量的結果：**基準查詢集（`baseline-queries.txt`）在整棵工作樹零命中**（R27 另量了真正
-  要緊的那一面——被索引欄位 `~/.claude/projects/**/*.jsonl` 照 `indexableText` 的規則——也是零命中）——#63 真正
+  要緊的那一面——被索引欄位 `~/.claude/projects/**/*.jsonl` 照 `TurnReader.pieces` 的規則——也是零命中）——#63 真正
   要建的那組儀器立得起來。**但「零命中」是逐字比對的結果，它的邊際很薄**：8 條裡有 4 條與工作樹裡現成的字串
   只差兩個字元（R28 量；各條的最小編輯距離 [2,2,2,2,3,4,4,5]。R27 security 量到 3 條、對應的近似字串在被索引語料裡各出現
   54／31／3 次。查法：逐條對工作樹每個檔、每個 jsonl 的可索引字串取 Levenshtein 距離最小的子字串，只印距離與次數）；
@@ -942,7 +948,7 @@
   短語；作者自審是這個檔的防線。
 - 查詢原文**跨過**或落在 metadata 欄位 200 字元截斷之後的那種命令。完全落在之後：那段文字不在索引裡，
   `self` 看不到、它也不會靠那段文字排名。**跨過邊界**：查詢的前綴進了索引、會靠它排名，`self` 卻判
-  `clean`——進索引的字元數 ＝ 上限（200 字元）− 查詢在該欄位裡的起始位置（`toolUseMetadata` 攤平換行後取
+  `clean`——進索引的字元數 ＝ 上限（200 字元）− 查詢在該欄位裡的起始位置（取
   前 200 字元），起始位置在「上限 − 查詢長度」到上限之間都是這個帶。#63 的 root cause 那種
   `for q in …` 一行多條查詢的命令，後面的查詢正好容易落在這個帶。
 - #6 若把 tool payload 收進索引——現在 jsonl 裡至少 8 筆完整副本（規則 1 的計數與查法）**回溯**進索引，

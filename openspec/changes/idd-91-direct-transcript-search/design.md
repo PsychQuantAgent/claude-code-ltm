@@ -41,7 +41,7 @@ Each file is read in blocks of 1 MiB with `pread` into a buffer owned by the wor
 ### D3. Order by terms matched, rarity and recency
 
 - Band = number of query terms − number of terms the turn contains. It needs no calibration and expresses property 3 of the LTM analogy: several cues pointing at one memory.
-- Base score = Σ ln(M / dfᵢ) over the matched terms, where dfᵢ is the number of matching records that contain term i in this scan and M the number of matching records. Within a band every candidate matches the same number of terms, so M cancels and no corpus statistic is needed.
+- Base score = Σ ln(M / dfᵢ) over the matched terms, where dfᵢ is the number of lines whose raw text contains term i in this scan and M the number of lines that contain any term. Counting raw lines instead of decoded turns keeps the count exact when a line is not parsed (D4). Within a band every candidate matches the same number of terms, so M cancels and no corpus statistic is needed.
 - Ties are ordered by time, newest first, then by project and turn identifier so the order is total.
 
 Turns that match the same terms have the same base score. `conservative` may therefore reorder them by usage history, and `human-like` may move them within the band, exactly as the seam already allows.
