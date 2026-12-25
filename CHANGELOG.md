@@ -41,6 +41,7 @@
   維持原樣（#91）。
 - recall hook 的英文線索不分大小寫：`Last time we…` 這種句首的寫法先前不會提醒（#91）。
 - stdout 與 stderr 接到同一個地方時（`2>&1`），說明不再插進結果中間（#91）。
+- `--exclude-session` 的 session 在別的檔裡也有紀錄時，會說出它們沒有算進來（#91）。
 
 ### Removed
 
