@@ -291,3 +291,100 @@ func escapedHanIsAKnownLimit() throws {
     #expect(try run(corpus, "檢索").turns.map(\.uuid) == ["plain"])
     #expect(try TranscriptSearch(corpusRoot: corpus.root).countEscapedHanLines().lines == 1)
 }
+
+// spectra-scenario: retrieval / Two spellings that share one form are both searched / Two ways to write Taiwan
+@Test("寫法重疊的兩個詞，只含其中一個的都找得到", arguments: ["台灣 臺灣", "臺灣 台灣"])
+func findsEverySpelling(query: String) throws {
+    let corpus = try SyntheticCorpus()
+    try corpus.write([C.user("臺灣的資料", id: "a"), C.user("台灣的資料庫", id: "b"), C.user("台湾", id: "c")], to: "P/S1.jsonl")
+    #expect(Set(try run(corpus, query).turns.map(\.uuid)) == ["a", "b", "c"])
+}
+
+@Test("壞掉的行與缺指標的紀錄有幾則，不受 limit 影響", arguments: [1, 10])
+func countsDamageWhateverTheLimit(limit: Int) throws {
+    let corpus = try SyntheticCorpus()
+    let noPointer = C.line(["type": "user", "message": ["role": "user", "content": "flock"]])
+    try corpus.write(
+        [C.user("zebra flock", id: "good"), #"{"type":"user","message":{"content":"zebra"#, noPointer, C.user("zebra", id: "last")], to: "P/S1.jsonl")
+    let coverage = try run(corpus, "zebra flock", limit: limit).coverage
+    #expect(coverage.damagedLines == 1 && coverage.unusableRecords == 1)
+}
+
+@Test("打不開的檔不算在搜過的檔裡")
+func unreadableFilesAreNotSearched() throws {
+    let corpus = try SyntheticCorpus()
+    try corpus.write([C.user("zebra")], to: "P/S1.jsonl")
+    let locked = try corpus.write([C.user("zebra")], to: "P/S2.jsonl")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+    let coverage = try run(corpus, "zebra").coverage
+    #expect(coverage.searched.files == 1 && coverage.unreadable == ["P/S2.jsonl"])
+}
+
+@Test("符號連結的 project 照樣搜；project 裡連到別處的資料夾沒有搜，要說出來")
+func followsALinkedProject() throws {
+    let corpus = try SyntheticCorpus()
+    let elsewhere = try SyntheticCorpus()
+    try elsewhere.write([C.user("zebra", id: "moved")], to: "away/S1.jsonl")
+    try corpus.write([C.user("zebra 二", id: "here")], to: "P/S2.jsonl")
+    let link = { (name: String, target: String) in
+        try FileManager.default.createSymbolicLink(
+            atPath: corpus.root.appendingPathComponent(name).path, withDestinationPath: elsewhere.root.appendingPathComponent(target).path)
+    }
+    try link("L", "away")
+    try link("P/linked", "away")
+    try link("broken", "nowhere")
+    #expect(Set(try run(corpus, "zebra", scope: .allProjects).turns.map(\.uuid)) == ["moved", "here"])
+    #expect(try run(corpus, "zebra", scope: .project("L")).turns.map(\.uuid) == ["moved"])
+    let here = try run(corpus, "zebra")
+    #expect(here.turns.map(\.uuid) == ["here"] && here.coverage.unreadable == ["P"] && here.coverage.otherProjects == 1)
+}
+
+// spectra-scenario: retrieval / A file disappears during the search / The newest of two files
+@Test("檔案在掃描之後、讀回之前不見了：說出來，名額讓給下一筆")
+func reportsAFileThatVanished() throws {
+    let corpus = try SyntheticCorpus()
+    let gone = try corpus.write([C.user("zebra 新", id: "gone", at: C.day(9))], to: "P/S9.jsonl", modified: C.day(9))
+    try corpus.write([C.user("zebra 舊", id: "kept", at: C.day(1))], to: "P/S1.jsonl", modified: C.day(1))
+    let reads = SteppingClock()
+    // 第一次讀的是 S9，第二次讀 S1；讀 S1 之前把 S9 刪掉。
+    let outcome = try run(corpus, "zebra", limit: 1) {
+        $0.isCancelled = {
+            if reads.now().timeIntervalSince1970 == 1 { try? FileManager.default.removeItem(at: gone) }
+            return false
+        }
+    }
+    #expect(outcome.turns.map(\.uuid) == ["kept"])
+    #expect(outcome.coverage.unreadable == ["P/S9.jsonl"])
+}
+
+@Test("被切成一半的表情符號不會讓整行讀不了")
+func readsALineWithALoneSurrogate() throws {
+    let corpus = try SyntheticCorpus()
+    let line = C.user([["type": "text", "text": "quokka 甲"], ["type": "tool_result", "content": "CUT"]], id: "q")
+    try corpus.write(
+        [line.replacingOccurrences(of: "CUT", with: #"end \ud83d"#), C.user("x", id: "r").replacingOccurrences(of: "\"x\"", with: #""quokka \udc00 \\ud83d \ud83d\ude00""#)], to: "P/S1.jsonl")
+    let outcome = try run(corpus, "quokka")
+    #expect(Set(outcome.turns.map(\.uuid)) == ["q", "r"] && outcome.coverage.damagedLines == 0)
+    #expect(outcome.turns.first { $0.uuid == "r" }?.passage.text == "quokka \u{FFFD} \\ud83d 😀")
+}
+
+@Test("前 200 字相同的兩個指令不是相同的文字；完全相同的指令才是")
+func doesNotMergeToolCallsThatDiffer() throws {
+    let corpus = try SyntheticCorpus()
+    let long = "zebra " + String(repeating: "x", count: 200)
+    let edit = { (new: String) in C.assistant([C.tool("Edit", ["file_path": "/zebra.py", "new_string": new])], id: "edit-\(new)") }
+    try corpus.write([
+        C.assistant([C.tool("Bash", ["command": long + "rm A"])], id: "a"), C.assistant([C.tool("Bash", ["command": long + "keep B"])], id: "b"),
+        edit("1"), edit("2"),
+        C.assistant([C.tool("Bash", ["command": "ls zebra"])], id: "same-1"), C.assistant([C.tool("Bash", ["command": "ls zebra"])], id: "same-2"),
+    ], to: "P/S1.jsonl")
+    let turns = try run(corpus, "zebra").turns
+    #expect(turns.count == 5 && turns.map(\.repeats).reduce(0, +) == 1)
+}
+
+@Test("沒有這個 session 就不能說它被排除了")
+func namesOnlySessionsItLeftOut() throws {
+    let corpus = try SyntheticCorpus()
+    try corpus.write([C.user("zebra")], to: "P/S1.jsonl")
+    #expect(try run(corpus, "zebra") { $0.excludedSessions = ["S1-typo"] }.coverage.excludedSessions.isEmpty)
+}

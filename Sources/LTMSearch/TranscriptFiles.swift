@@ -70,12 +70,19 @@ struct TranscriptFiles: Sendable {
             let name = withUnsafePointer(to: &entry.pointee.d_name) {
                 $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
             }
-            if entry.pointee.d_type == DT_DIR, !name.hasPrefix(".") { names.append(name) }
+            if !name.hasPrefix("."), isDirectory(entry.pointee.d_type, named: name) { names.append(name) }
             errno = 0
         }
         // `readdir` 失敗與列完都回 nil，只有 errno 分得出來。
         guard errno == 0 else { throw CorpusError.rootUnreadable(path: corpusRoot.path) }
         return names
+    }
+
+    /// 搬到別處再連回來的 project 也算，所以符號連結要看它指到什麼。
+    private func isDirectory(_ type: UInt8, named name: String) -> Bool {
+        guard type == DT_LNK || type == DT_UNKNOWN else { return type == DT_DIR }
+        var info = stat()
+        return stat(corpusRoot.path + "/" + name, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
     }
 
     func list(_ scope: SearchScope) throws -> TranscriptListing {
@@ -107,7 +114,7 @@ struct TranscriptFiles: Sendable {
         guard let start = strdup(root) else { return ([], false) }
         defer { free(start) }
         var roots: [UnsafeMutablePointer<CChar>?] = [start, nil]
-        guard let tree = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR, nil) else { return ([], false) }
+        guard let tree = fts_open(&roots, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else { return ([], false) }
         defer { fts_close(tree) }
         var files: [TranscriptFile] = []
         var complete = true
@@ -123,8 +130,13 @@ struct TranscriptFiles: Sendable {
                 fts_set(tree, entry, FTS_SKIP)
             case FTS_F, FTS_SL, FTS_SLNONE:
                 let path = String(cString: entry.pointee.fts_path)
-                guard path.hasSuffix(".jsonl"), Self.firstByte(ofNameIn: entry) != UInt8(ascii: ".") else { continue }
+                guard Self.firstByte(ofNameIn: entry) != UInt8(ascii: ".") else { continue }
                 var info = stat()
+                guard path.hasSuffix(".jsonl") else {
+                    // 裡面的資料夾連結不跟（可能繞成一圈），但要說沒搜到它。
+                    if kind == FTS_SL, stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { complete = false }
+                    continue
+                }
                 // 只讀一般檔案（跟著符號連結走一次）：打開一個沒有寫端的 fifo 會永遠停在那裡。
                 guard stat(path, &info) == 0 else {
                     complete = false

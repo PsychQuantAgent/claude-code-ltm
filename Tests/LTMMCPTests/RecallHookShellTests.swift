@@ -10,7 +10,7 @@ private let hooks: URL = {
     return directory.appendingPathComponent("plugin/hooks")
 }()
 
-/// 在隔離的暫存目錄裡跑 hook。`PATH` 上沒有 `ltm`，家目錄也是空的：hook 不該碰它。
+/// 在隔離的暫存目錄裡跑 hook。
 private final class Hook {
     private let holder: SyntheticCorpus
     init() throws { holder = try SyntheticCorpus() }
@@ -21,9 +21,17 @@ private final class Hook {
     }
 
     func run(raw input: String, script: String = "ltm-recall-reminder.sh", adding extra: [String: String] = [:]) throws -> LTMProcess.Result {
-        let environment = ["PATH": "/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path].merging(extra) { $1 }
-        return try LTMProcess.run(
+        // 兩個 hook 可能去找 `ltm` 的地方都放一支會留下痕跡的替身：hook 不該執行它。
+        let bin = root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let stub = bin.appendingPathComponent("ltm")
+        try Data("#!/bin/sh\ntouch \"\(root.path)/ltm-was-run\"\n".utf8).write(to: stub)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let environment = ["PATH": "\(bin.path):/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path].merging(extra) { $1 }
+        let result = try LTMProcess.run(
             [], environment: environment, input: input, directory: root, executable: hooks.appendingPathComponent(script))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("ltm-was-run").path), "hook 執行了 ltm")
+        return result
     }
 }
 
@@ -142,4 +150,13 @@ func sessionStartNamesTheTool() throws {
     for source in ["startup", "resume", "clear", "compact"] {
         #expect(isReminder(try hook.run(raw: SyntheticCorpus.line(["source": source]), script: "ltm-session-start.sh")))
     }
+}
+
+@Test("提醒關掉時，開場那一句不說之後會再提醒")
+func theOpeningLineMatchesTheMode() throws {
+    let hook = try Hook()
+    let on = try hook.run("", script: "ltm-session-start.sh")
+    let off = try hook.run("", script: "ltm-session-start.sh", adding: ["LTM_RECALL_MODE": "off"])
+    #expect(isReminder(on) && on.out.contains("再提醒"))
+    #expect(isReminder(off) && !off.out.contains("再提醒"))
 }

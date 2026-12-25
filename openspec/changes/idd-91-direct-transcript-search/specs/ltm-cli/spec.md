@@ -62,7 +62,9 @@ When the directory of the former index exists and contains `index.sqlite3` or `v
 
 `ltm query <text>` SHALL print up to k (default 20) hits. Human-readable output SHALL show rank, project, timestamp, matched terms, passage, and the pointer. With `--json`, output SHALL be a JSON array whose objects each carry `project`, `sessions`, `sources`, `uuid`, `timestamp`, `role`, `snippet`, `snippetTruncated`, `matchedTerms`, `repeats`, `score`, and `band`; when a reordering strategy is active each object SHALL additionally carry the seam's displacement and reason fields; when event recording produced a presentation identifier for that hit, the object SHALL additionally carry a `presentation` field containing that identifier.
 
-`snippet` SHALL be the verbatim passage defined by the `retrieval` capability, `snippetTruncated` SHALL say whether text was left out before or after it, `sources` SHALL hold the paths of the transcripts that contain the turn relative to the corpus root, and `repeats` SHALL be the number of other turns found with the same text.
+`snippet` SHALL be the verbatim passage defined by the `retrieval` capability, `snippetTruncated` SHALL say whether text was left out before or after it, `sources` SHALL hold the paths of the transcripts that contain the turn relative to the corpus root, and `repeats` SHALL be the number of other turns found with the same text. When the passage comes from a tool call, the object SHALL also carry `snippetSource`, the tool name and the field.
+
+When standard output is a terminal, characters that a terminal acts on (C0 and C1 controls other than tab and line feed, and bidirectional controls) SHALL be shown as `<U+XXXX>` and standard error SHALL say so; output to a pipe or a file SHALL keep them.
 
 Both forms SHALL surface the hit's full session set as defined by the `retrieval` capability. When the hit has exactly one holding session, the pointer line SHALL use the singular label; when it has more than one, the line SHALL name every holding session under a plural label. The `sessions` array SHALL be present unconditionally with at least one element.
 
@@ -130,6 +132,32 @@ The check SHALL be bound to the corpus root actually in use, not to a fixed defa
 - **GIVEN** a corpus root overridden to a directory `D` and the memory root set to `D/memory`
 - **WHEN** `ltm query zebra --record --all-projects` runs
 - **THEN** it exits non-zero naming the path, and `D/memory` does not exist
+
+### Requirement: A command exists to inspect and repair the event store
+
+`ltm memory` SHALL report, per event store file, how many records are readable and the file line numbers of those that are not, separating records that failed canonical decoding from records written under a superseded anchor rule. It SHALL print no record content — line numbers and counts only — because the store's privacy constraint is that nothing outside it ever carries record text.
+
+With `--prune` it SHALL copy the file to a backup before changing it, then drop exactly the unreadable records and report how many were kept and how many dropped. Without `--prune` it SHALL NOT write.
+
+The command's root SHALL be validated against the read-only corpus before any write, the same way the service validates it. A repair command that can write inside the corpus violates the corpus's read-only invariant with the one operation the invariant exists to prevent.
+
+This command exists because the refusal of an outdated anchor rule needs a way out: it fires for every user who recorded events before the rule changed, and a refusal without a remedy would lock the history for good.
+
+#### Scenario: Inspection does not write
+
+- **WHEN** `ltm memory` runs without `--prune` on a store containing unreadable records
+- **THEN** it reports their line numbers and the file is unchanged
+
+#### Scenario: Repair backs up first
+
+- **WHEN** `ltm memory --prune` runs on a store containing unreadable records
+- **THEN** a backup copy exists before the store is modified, and the command reports the kept and dropped counts
+
+#### Scenario: The repair command refuses a root inside the corpus
+
+- **GIVEN** the memory root resolves inside the read-only corpus
+- **WHEN** `ltm memory --prune` runs
+- **THEN** it exits non-zero naming the path, and writes nothing
 
 ## REMOVED Requirements
 

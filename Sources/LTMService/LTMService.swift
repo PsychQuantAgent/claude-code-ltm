@@ -40,6 +40,8 @@ public struct QueryOutcome: Sendable {
     public let coverage: CoverageReport
     /// 寫了幾筆 `shown` 事件（未開啟記錄時為 0）。
     public let eventsRecorded: Int
+    /// 時間到了，使用歷史沒有讀完；排序只用到讀到的部分。
+    public var isHistoryPartial = false
 }
 
 /// 唯一同時看得到搜尋、策略與事件儲存的地方。CLI 與 MCP server 都只是它的 adapter。
@@ -62,32 +64,10 @@ public struct LTMService {
         self.anchorKey = anchorKey
     }
 
-    /// 由工作目錄推出 project 名：把每個不是 ASCII 英數的字元換成 `-`；超過 200 個字元的，Claude Code 會截到 200
-    /// 再接一段雜湊。
-    ///
-    /// 這條規則是觀察來的，不是契約，所以產生候選之後要確認目錄真的存在：猜錯時「查不到東西」與「查錯專案」都不會
-    /// 有錯誤訊息。雜湊算不出來，截斷的名字就用前 200 個字元去找，剛好一個符合才算數。
+    /// 工作目錄對應的 project；沒有就是 `nil`，不猜。
     public static func projectName(
         forWorkingDirectory cwd: String, corpusRoot: URL = CorpusLocation.readOnlyRoot
-    ) -> String? {
-        let name = String(decoding: cwd.utf16.map(dashed), as: UTF8.self)
-        guard name.count > 200 else {
-            var isDirectory: ObjCBool = false
-            let exists = FileManager.default.fileExists(
-                atPath: corpusRoot.appendingPathComponent(name).path, isDirectory: &isDirectory)
-            return exists && isDirectory.boolValue ? name : nil
-        }
-        let matches = ((try? FileManager.default.contentsOfDirectory(atPath: corpusRoot.path)) ?? [])
-            .filter { $0.hasPrefix(name.prefix(200) + "-") }
-        return matches.count == 1 ? matches[0] : nil
-    }
-
-    private static func dashed(_ unit: UInt16) -> UInt8 {
-        switch unit {
-        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: UInt8(unit)
-        default: UInt8(ascii: "-")
-        }
-    }
+    ) -> String? { ProjectDirectory.name(forWorkingDirectory: cwd, corpusRoot: corpusRoot) }
 
     // MARK: - 查詢
 
@@ -97,11 +77,16 @@ public struct LTMService {
     public func query(
         _ request: SearchRequest, strategy: (any MemoryStrategy)? = nil, recordEvents: Bool = false, now: Date = Date()
     ) throws -> QueryOutcome {
+        let started = Date()
         let found = try TranscriptSearch(corpusRoot: corpusRoot).run(request)
         let turns = Candidates(found.turns, key: anchorKey)
         let chosen = strategy ?? ArchivalStrategy()
+        // 歷史指到的對話可能在別的專案、比這次搜的多得多，所以它跟搜尋共用同一個時限。
+        let (projection, isPartial) = try makeProjection(for: [chosen], now: now) {
+            request.isCancelled() || request.timeLimit.map { Date().timeIntervalSince(started) >= $0 } ?? false
+        }
         // 分帶與排帶是搜尋做的，這裡只逐筆映射：在 seam 之外重排是 retrieval spec 明文禁止的。
-        let ranked = try chosen.rerank(turns.ordered, with: try makeProjection(for: [chosen], now: now))
+        let ranked = try chosen.rerank(turns.ordered, with: projection)
         let presentation: PresentationID? = recordEvents && eventStore != nil ? .random() : nil
         let hits = try ranked.map {
             try turns.hit(
@@ -113,7 +98,8 @@ public struct LTMService {
             recorded = try recordShown(hits, policy: chosen.id, in: eventStore, now: now, presentation: presentation)
         }
         return QueryOutcome(
-            hits: hits, strategyID: chosen.id.value, coverage: found.coverage, eventsRecorded: recorded)
+            hits: hits, strategyID: chosen.id.value, coverage: found.coverage, eventsRecorded: recorded,
+            isHistoryPartial: isPartial)
     }
 
     // MARK: - 比較
@@ -153,7 +139,7 @@ public struct LTMService {
         let found = try TranscriptSearch(corpusRoot: corpusRoot).run(request)
         let turns = Candidates(found.turns, key: anchorKey)
         let interleaving = try InterleavingHarness(generation: Self.generation).present(
-            query: queryText, candidates: turns.ordered, projection: try makeProjection(for: demands, now: now),
+            query: queryText, candidates: turns.ordered, projection: try makeProjection(for: demands, now: now).projection,
             a: a, b: b, startingSide: InterleavingHarness.Side.balanced(seed: queryText))
         let hits = try interleaving.presented.map {
             // 交錯清單裡的位置是兩份排序輪流取用的產物，不是哪個策略把它移到那裡，所以位移是 0。
@@ -216,18 +202,20 @@ public struct LTMService {
     /// 把事件投影成策略要看的統計。
     ///
     /// 不消費任何事件的策略（archival）連讀都不讀：「它真的沒看使用歷史」這件事因此在程式碼上看得見。
-    private func makeProjection(for strategies: [any MemoryStrategy], now: Date) throws -> Projection {
+    private func makeProjection(
+        for strategies: [any MemoryStrategy], now: Date, shouldStop: @escaping @Sendable () -> Bool = { false }
+    ) throws -> (projection: Projection, isPartial: Bool) {
         let readers = strategies.filter { !$0.consumedSignals.isEmpty }
         guard let reader = readers.first, let eventStore else {
-            return project([], at: now, resolvedBy: AnchoredTurns.none, key: anchorKey)
+            return (project([], at: now, resolvedBy: AnchoredTurns.none, key: anchorKey), false)
         }
         let events = try eventStore.events(from: .distantPast, to: now)
-        let turns = try AnchoredTurns.load(events.map(\.anchor), corpusRoot: corpusRoot)
+        let turns = try AnchoredTurns.load(events.map(\.anchor), corpusRoot: corpusRoot, shouldStop: shouldStop)
         // 擴散只授權給宣告它的策略；其他的拿係數 0，也就是關閉（#15）。一起比較的策略在這一點上彼此一致。
         let parameters =
             reader.appliesSpreadingActivation
             ? ProjectionParameters.default : ProjectionParameters(spreadingActivationFactor: 0)
-        return project(events, at: now, resolvedBy: turns, key: anchorKey, parameters: parameters)
+        return (project(events, at: now, resolvedBy: turns, key: anchorKey, parameters: parameters), turns.isPartial)
     }
 
     private func recordShown(

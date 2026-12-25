@@ -31,6 +31,8 @@ public enum MCPProtocol {
             // 東西壞了。靜默丟棄會讓對方等到 timeout。
             return encode(["jsonrpc": "2.0", "id": NSNull(), "error": errorObject(-32700, "Parse error")])
         }
+        // 有 `result` 或 `error` 的是對方的回應，不是請求；回應一則回應是協定違規。
+        if object["method"] == nil, object["result"] != nil || object["error"] != nil { return nil }
         let method = object["method"] as? String ?? ""
         let id = object["id"]
 
@@ -49,6 +51,8 @@ public enum MCPProtocol {
                     "serverInfo": ["name": serverName, "version": serverVersion],
                 ],
             ])
+        case "ping":
+            return encode(["jsonrpc": "2.0", "id": id, "result": [:] as [String: Any]])
         case "tools/list":
             return encode([
                 "jsonrpc": "2.0", "id": id,

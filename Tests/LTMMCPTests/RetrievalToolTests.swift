@@ -50,7 +50,7 @@ func refusesBadArguments() throws {
     let setup = try Setup()
     try setup.corpus.write([C.user("zebra")], to: "-work-app/S1.jsonl")
     let cases: [(String, Any)] = [
-        ("include_subagent", true), ("limit", 0), ("limit", 51), ("limit", true), ("limit", 2.5), ("limit", "5"),
+        ("zzz_subagent", true), ("limit", 0), ("limit", 51), ("limit", true), ("limit", 2.5), ("limit", "5"),
         ("all_projects", "yes"), ("all_projects", 1), ("include_subagents", NSNull()), ("query", ""), ("query", 3),
         ("query", "a b c d e f g h i"),
     ]
@@ -108,7 +108,9 @@ func theLargestAnswerFits() throws {
         let answer = try setup.ask(["query": "鎖", "limit": 50])
         #expect(answer.utf16.count < 50_000, "\(kind)：\(answer.utf16.count)")
         for n in 0..<50 { #expect(answer.contains("-\(n)\n"), "\(kind)：少了第 \(n) 筆的指標") }
-        #expect(answer.components(separatedBy: "鎖").count >= 51, "\(kind)：每一段都還看得到命中的詞")
+        // 標題也寫著命中的詞，所以只數原文的那幾行。
+        let quoted = answer.components(separatedBy: "\n").filter { $0.hasPrefix(ResultText.passagePrefix) && $0.contains("鎖") }
+        #expect(quoted.count == 50, "\(kind)：每一段都還看得到命中的詞")
     }
 }
 
@@ -120,12 +122,12 @@ func reportsAPartialSearch() {
     coverage.unreadable = ["a\nb", "c", "d", "e"]
     coverage.damagedLines = 2
     coverage.unusableRecords = 1
-    let text = CoverageText.lines(coverage, for: .tool)
-    #expect(text[0] == "搜了 3 個檔（2.0 MB）。")
+    let text = CoverageText.lines(coverage, for: .tool, root: URL(fileURLWithPath: "/corpus"))
+    #expect(text[0] == "搜了 3 個檔（2.0 MB），都在 /corpus 底下。")
     #expect(text[1].contains("7 個檔（5.0 GB）") && text[1].contains("1970-01-01T00:00:00Z") && text[1].contains("LTM_MCP_SEARCH_SECONDS"))
     #expect(text[2].contains("4 個") && text[2].contains("a␤b") && !text[2].contains("、e"))
     #expect(text.count == 5 && text.allSatisfy { !$0.contains("\n") })
-    #expect(CoverageText.lines(coverage, for: .commandLine)[1].contains("--max-seconds"))
+    #expect(CoverageText.lines(coverage, for: .commandLine, root: URL(fileURLWithPath: "/corpus"))[1].contains("--max-seconds"))
 }
 
 @Test("沒有對應 project 的工作目錄：要求明示；明示搜全部就可以")
@@ -145,4 +147,49 @@ func resolvesTheTimeLimit(raw: String?, seconds: Int, warns: Bool) {
     environment["LTM_MCP_SEARCH_SECONDS"] = raw
     let configuration = RetrievalTool.Configuration(environment: environment, workingDirectory: "/")
     #expect(configuration.searchSeconds == seconds && configuration.notes.isEmpty == !warns)
+}
+
+// spectra-scenario: retrieval / More matches than the limit / Four matches
+@Test("命中比 limit 多時要說；剛好用完不說")
+func saysWhenThereIsMore() throws {
+    let setup = try Setup()
+    try setup.corpus.write((1...4).map { C.user("zebra \($0)", id: "t\($0)", at: C.day($0)) }, to: "-work-app/S1.jsonl")
+    let some = try setup.ask(["query": "zebra", "limit": 3])
+    #expect(some.contains("還有別的命中") && some.contains("limit") && !some.contains("turn t1"))
+    #expect(try !setup.ask(["query": "zebra", "limit": 4]).contains("還有別的命中"))
+}
+
+@Test("說得出檔案在哪個目錄底下")
+func namesTheRootOfThePaths() throws {
+    let setup = try Setup()
+    try setup.corpus.write([C.user("zebra")], to: "-work-app/S1.jsonl")
+    #expect(try setup.ask(["query": "zebra"]).contains(setup.corpus.root.path))
+}
+
+@Test("很長的詞：段落縮短之後仍然含有它")
+func shortenedPassagesKeepTheTerm() throws {
+    let setup = try Setup()
+    let term = String(repeating: "鎖", count: 199) + "z"
+    let lines = (0..<50).map { C.user("\($0) \(term) " + String(repeating: "檢索", count: 400), id: UUID().uuidString + "-\($0)", at: C.day($0)) }
+    // 很長的 project 名與很多個副本把每一筆的額度用掉大半。
+    let project = String(repeating: "p", count: 240)
+    for n in 0..<12 { try setup.corpus.write(lines, to: "\(project)/\(UUID().uuidString)-\(UUID().uuidString)-\(n).jsonl") }
+    let answer = try setup.ask(["query": term, "limit": 50, "all_projects": true])
+    #expect(answer.utf16.count < 50_000)
+    let passages = answer.components(separatedBy: "\n").filter { $0.hasPrefix(ResultText.passagePrefix) }
+    #expect(!passages.isEmpty && passages.allSatisfy { $0.contains(term) })
+}
+
+@Test("時間上限與取消都接到搜尋上")
+func passesTheLimitAndCancellationToTheSearch() throws {
+    let setup = try Setup()
+    try setup.corpus.write([C.user("zebra")], to: "-work-app/S1.jsonl")
+    var configuration = RetrievalTool.Configuration(environment: ["LTM_CORPUS_ROOT": setup.corpus.root.path], workingDirectory: "/work/app")
+    #expect(throws: TranscriptSearch.Cancelled.self) {
+        try RetrievalTool.make(configuration).run(MCPCall(arguments: ["query": "zebra"], isCancelled: { true }))
+    }
+    // 零秒：讀第一個檔之前就到了。
+    configuration.searchSeconds = 0
+    let answer = try RetrievalTool.make(configuration).run(MCPCall(arguments: ["query": "zebra"]))
+    #expect(answer.contains("時間到了，還有 1 個檔") && answer.contains("還沒搜完") && !answer.contains("沒有找到。"))
 }

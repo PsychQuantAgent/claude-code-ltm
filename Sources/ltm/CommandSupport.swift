@@ -16,12 +16,22 @@ enum CommandSupport {
             ?? CorpusLocation.readOnlyRoot
     }
 
-    /// - Parameter needsEventStore: 這次呼叫會不會讀或寫使用歷史。**讀與寫是兩件事**：先前這個參數叫 `recordEvents`，
-    ///   於是 `--strategy human-like` 不帶 `--record` 時策略安靜地拿到空的歷史，輸出卻照樣宣稱跑了它。
-    static func makeService(needsEventStore: Bool, needsRecordStore: Bool = false) throws -> LTMService {
-        guard needsEventStore else { return LTMService(corpusRoot: corpusRoot) }
+    enum History {
+        case none
+        /// 只讀。還沒有歷史時不建立任何東西，也不必有密鑰。
+        case read
+        case write
+    }
+
+    /// - Parameter history: 這次呼叫要不要用到使用歷史。**讀與寫是兩件事**：`--strategy human-like` 不帶 `--record`
+    ///   時要讀得到歷史，但一個檔都不能建。
+    static func makeService(history: History, needsRecordStore: Bool = false) throws -> LTMService {
+        if history == .none { return LTMService(corpusRoot: corpusRoot) }
         // **建立任何東西之前**先驗根：違反不變式 1 的是那個 mkdir，不是之後的 append。
         let root = try validatedMemoryRoot()
+        if history == .read, !FileManager.default.fileExists(atPath: root.appendingPathComponent("events.jsonl").path) {
+            return LTMService(corpusRoot: corpusRoot)
+        }
         return LTMService(
             corpusRoot: corpusRoot,
             eventStore: try FileEventStore(url: memoryEventsURL(validatedRoot: root), policy: corpusPolicy()),

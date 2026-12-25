@@ -8,9 +8,28 @@ public enum ResultText {
     /// 原文每一行前面都有這個，讀者看得出哪些字是對話裡的。
     public static let passagePrefix = "   │ "
 
-    /// 一段原文 → 帶前綴的幾行。只在換行處切，字元一個都不改。
+    /// 一段原文 → 帶前綴的幾行。
+    ///
+    /// 在每一種 Unicode 換行處切開，否則原文裡的 `U+2028` 就能另起一行、脫離前綴。各種換行因此都印成同一種；
+    /// 逐字的原樣在 `--json`。
     public static func passageLines(_ text: String) -> [String] {
         text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { passagePrefix + $0 }
+    }
+
+    /// 終端機會執行的字元換成看得見的寫法。沒有的話回 `nil`。
+    ///
+    /// 對話裡的 `ESC [2K` 能擦掉前綴，雙向文字的控制字元能把一行倒過來，都可以讓原文看起來像 ltm 說的話。只在
+    /// 輸出到終端機時換：寫進檔案或管線的要維持原樣。
+    public static func forTerminal(_ text: String) -> String? {
+        func isUnsafe(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.value {
+            case 0x09, 0x0A: false
+            case 0..<0x20, 0x7F..<0xA0, 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: true
+            default: false
+            }
+        }
+        guard text.unicodeScalars.contains(where: isUnsafe) else { return nil }
+        return text.unicodeScalars.map { isUnsafe($0) ? String(format: "<U+%04X>", $0.value) : String($0) }.joined()
     }
 
     /// 壓成一行。用在名字與路徑。
@@ -29,11 +48,14 @@ public enum ResultText {
     /// - Parameter maximumLength: 超過就把段落縮短（以 UTF-16 計）。指標不會被拿掉：找不回原文的段落沒有用。
     public static func block(_ rank: Int, _ hit: QueryHit, maximumLength: Int = .max) -> String {
         let pointers = pointerLines(hit, maximumLength: maximumLength / 2)
+        // 段落縮到比命中的詞還短，就看不出為什麼命中了。
+        let shortest = hit.matchedTerms.map(\.utf16.count).max() ?? 0
         var passage = hit.passage
         while true {
             let text = ([heading(rank, hit, passage)] + passageLines(passage.text) + pointers).joined(separator: "\n")
             guard text.utf16.count > maximumLength else { return text }
-            let shorter = passage.shortened(to: passage.text.utf16.count * 3 / 4, around: hit.matchedTerms)
+            let shorter = passage.shortened(
+                to: max(shortest, passage.text.utf16.count * 3 / 4), around: hit.matchedTerms)
             guard shorter.text.utf16.count < passage.text.utf16.count else { return text }
             passage = shorter
         }
@@ -85,17 +107,21 @@ public enum CoverageText {
 
         var subagents: String { self == .tool ? "include_subagents: true" : "--include-subagents" }
         var allProjects: String { self == .tool ? "all_projects: true" : "--all-projects" }
+        var limit: String { self == .tool ? "limit" : "--k" }
         var session: String { self == .tool ? "include_current_session: true" : "拿掉 --exclude-session" }
         var moreTime: String {
-            self == .tool ? "縮小範圍，或把環境變數 LTM_MCP_SEARCH_SECONDS 調大" : "把 --max-seconds 調大或拿掉"
+            self == .tool
+                ? "請使用者把環境變數 LTM_MCP_SEARCH_SECONDS 調大（單位是秒），再重開 Claude Code" : "把 --max-seconds 調大或拿掉"
         }
     }
 
-    public static func lines(_ coverage: CoverageReport, for surface: Surface) -> [String] {
-        var lines = ["搜了 \(size(coverage.searched))。"]
+    /// - Parameter root: 語料根。結果裡的路徑是相對於它的，不說的話讀者找不到檔。
+    public static func lines(_ coverage: CoverageReport, for surface: Surface, root: URL) -> [String] {
+        var lines = ["搜了 \(size(coverage.searched))，都在 \(ResultText.singleLine(root.path)) 底下。"]
+        if coverage.hasMore { lines.append("還有別的命中沒有列出來：把 \(surface.limit) 調大，或多給一個詞。") }
         if let cut = coverage.cut {
             lines.append(
-                "⚠ 時間到了，還有 \(size(cut.remaining)) 沒搜；\(ISO8601DateFormatter().string(from: cut.searchedBackTo)) "
+                "⚠ 時間到了，還有 \(size(cut.remaining)) 沒搜完；\(ISO8601DateFormatter().string(from: cut.searchedBackTo)) "
                     + "之後改過的檔都搜過了。要搜完：\(surface.moreTime)。")
         }
         if !coverage.unreadable.isEmpty {

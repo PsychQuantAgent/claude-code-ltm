@@ -8,6 +8,8 @@ struct TurnPiece: Sendable, Equatable {
     let text: String
     /// 原欄位比 `text` 長（工具欄位只取前 200 字）。
     var isCut = false
+    /// 工具的名稱。它跟著那個呼叫的欄位走，不是另外一段內容。
+    var isToolName = false
 }
 
 /// 從一行 jsonl 讀出的 turn。
@@ -18,6 +20,8 @@ struct TranscriptTurn: Sendable, Equatable {
     let role: String
     /// 定址用的文字：`Anchor` 的內容指紋由它算出。
     let text: String
+    /// `text` 有沒有代表整則內容。工具呼叫只取幾個欄位、各取前 200 字，兩個不同的呼叫可以有相同的 `text`。
+    let isWhole: Bool
     let pieces: [TurnPiece]
 }
 
@@ -35,10 +39,43 @@ enum TurnReading: Sendable, Equatable {
 /// 什麼算「可以搜的文字」只在這裡決定。語料是外來資料，任何不合預期的紀錄都回一個值，絕不 trap。
 enum TurnReader {
     static func read(_ line: Data) -> TurnReading {
-        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
-            return .invalidJSON
-        }
+        if let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { return read(object) }
+        guard let repaired = replacingLoneSurrogates(in: line),
+            let object = (try? JSONSerialization.jsonObject(with: repaired)) as? [String: Any]
+        else { return .invalidJSON }
         return read(object)
+    }
+
+    /// 把落單的 `\uD800`–`\uDFFF` 換成 `\uFFFD`；沒有的話回 `nil`。
+    ///
+    /// JavaScript 的字串可以從表情符號的中間切斷，`JSON.stringify` 會把剩下的一半寫成跳脫序列。那不是合法的
+    /// Unicode，解析器會拒絕整行，而它往往只是工具輸出的結尾，跟對話文字無關。
+    static func replacingLoneSurrogates(in line: Data) -> Data? {
+        var bytes = [UInt8](line)
+        func unit(at i: Int) -> UInt32? {
+            guard i + 6 <= bytes.count, bytes[i] == 0x5C, bytes[i + 1] == UInt8(ascii: "u") else { return nil }
+            return UInt32(String(decoding: bytes[(i + 2)..<(i + 6)], as: UTF8.self), radix: 16)
+        }
+        var changed = false
+        var i = 0
+        while i + 1 < bytes.count {
+            guard bytes[i] == 0x5C else {
+                i += 1
+                continue
+            }
+            guard let first = unit(at: i), (0xD800...0xDFFF).contains(first) else {
+                i += 2
+                continue
+            }
+            if first < 0xDC00, let second = unit(at: i + 6), (0xDC00...0xDFFF).contains(second) {
+                i += 12
+                continue
+            }
+            bytes.replaceSubrange((i + 2)..<(i + 6), with: Array("FFFD".utf8))
+            changed = true
+            i += 6
+        }
+        return changed ? Data(bytes) : nil
     }
 
     static func read(_ object: [String: Any]) -> TurnReading {
@@ -60,7 +97,19 @@ enum TurnReader {
         return .turn(
             TranscriptTurn(
                 uuid: uuid, sessionID: sessionID, timestamp: timestamp,
-                role: (message["role"] as? String) ?? type, text: text, pieces: pieces(of: content)))
+                role: (message["role"] as? String) ?? type, text: text, isWhole: isWhole(content),
+                pieces: pieces(of: content)))
+    }
+
+    /// 每個工具呼叫都只有 metadata 欄位，而且沒有一個被截短。
+    private static func isWhole(_ content: Any?) -> Bool {
+        guard let blocks = content as? [[String: Any]] else { return true }
+        return blocks.allSatisfy { block in
+            guard block["type"] as? String == "tool_use", let input = block["input"] as? [String: Any] else { return true }
+            return input.allSatisfy { field, value in
+                toolMetadataFields.contains(field) && (value as? String).map { $0.count <= toolMetadataFieldLimit } == true
+            }
+        }
     }
 
     /// `tool_use.input` 裡算作 metadata 的欄位。**封閉列舉，不得依性質相似類推第八個**：每一個都是「做了什麼」，
@@ -90,7 +139,7 @@ enum TurnReader {
                 }
             case "tool_use":
                 guard let name = block["name"] as? String, !name.isEmpty, !isOwnQuery(toolName: name) else { continue }
-                pieces.append(TurnPiece(origin: "tool", text: name))
+                pieces.append(TurnPiece(origin: "tool", text: name, isToolName: true))
                 let input = (block["input"] as? [String: Any]) ?? [:]
                 for field in toolMetadataFields {
                     guard let raw = input[field] as? String, !raw.isEmpty else { continue }

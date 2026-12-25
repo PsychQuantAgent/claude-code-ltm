@@ -23,8 +23,7 @@ public enum LTMCommandLine {
         `ltm <子命令> --help` 顯示該子命令的選項。
         """
 
-    /// 結束碼。非零一律**指名原因**——「失敗訊息要說出補救命令」是 ltm-cli
-    /// capability 的 requirement，不是禮貌。
+    /// 結束碼。非零一律指名原因。
     public enum ExitCode: Int32 {
         case success = 0
         case usageError = 2

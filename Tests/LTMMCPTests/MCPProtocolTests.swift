@@ -112,3 +112,13 @@ func malformedInputStillGetsAnError() {
     let object = out.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
     #expect((object?["error"] as? [String: Any])?["code"] as? Int == -32700)
 }
+
+@Test("ping 回空的結果；client 送來的回應不是請求，不回")
+func answersPingAndIgnoresResponses() throws {
+    func reply(_ json: String) -> String? {
+        MCPProtocol.respond(to: Data(json.utf8), tools: [], serverName: "x", serverVersion: "1").map { String(decoding: $0, as: UTF8.self) }
+    }
+    #expect(reply(#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#) == #"{"id":7,"jsonrpc":"2.0","result":{}}"#)
+    #expect(reply(#"{"jsonrpc":"2.0","id":7,"result":{}}"#) == nil)
+    #expect(reply(#"{"jsonrpc":"2.0","id":7,"error":{"code":1,"message":"x"}}"#) == nil)
+}

@@ -14,7 +14,7 @@ struct Arguments {
     /// 參數吞掉。
     init(_ raw: [String], valueOptions: Set<String>) {
         var index = 0
-        var terminated = false   // `--` 之後全部是位置參數（hook 把使用者 prompt 放在它後面）
+        var terminated = false   // `--` 之後全部是位置參數（以 `-` 開頭的詞要放在它後面）
         while index < raw.count {
             let token = raw[index]
             if terminated { positional.append(token); index += 1; continue }

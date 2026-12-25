@@ -2,7 +2,7 @@
 
 ### Requirement: A query reads the transcripts directly and stores nothing
 
-A query SHALL answer from the transcript files under the corpus root as they are when it runs. It SHALL NOT require a prior build and SHALL NOT read or write any index, cache, or other copy of conversation content. Apart from the event and presentation stores under the memory root, which a query writes only when recording is requested, a query SHALL create or modify no file.
+A query SHALL answer from the transcript files under the corpus root as they are when it runs. It SHALL NOT require a prior build and SHALL NOT read or write any index, cache, or other copy of conversation content. Apart from the event and presentation stores under the memory root, which a query writes only when recording is requested, a query SHALL create or modify no file. That includes a query whose strategy reads the usage history: while no history exists it SHALL create neither the directory nor a key for it.
 
 #### Scenario: The first query needs no preparation
 
@@ -32,7 +32,7 @@ Retrieval SHALL open files under the corpus root for reading only, and no code p
 
 ### Requirement: A query is a set of at most eight literal terms
 
-The query text SHALL be split into terms on white space; text inside a pair of double quotes SHALL form one term including its white space. A term SHALL match by literal occurrence. ASCII letters SHALL match regardless of case. A term that contains Han characters SHALL also match its traditional and its simplified form, computed on the device. Repeated terms SHALL count once. A query with no term, with more than eight, or with a term longer than 200 characters SHALL be refused with a message that names the reason; terms SHALL NOT be dropped silently.
+The query text SHALL be split into terms on white space; text inside a pair of double quotes SHALL form one term including its white space. A term SHALL match by literal occurrence. ASCII letters SHALL match regardless of case. A term that contains Han characters SHALL also match its traditional and its simplified form, computed on the device. A term SHALL count as a repeat only when every form it matches is a form another term matches as well; two terms that merely share one form SHALL both be searched. A query with no term, with more than eight, or with a term longer than 200 characters SHALL be refused with a message that names the reason; terms SHALL NOT be dropped silently.
 
 #### Scenario: Terms are literal and independent
 
@@ -48,6 +48,17 @@ The query text SHALL be split into terms on white space; text inside a pair of d
 | `Flock flock` | `Flock` |
 | `檢索` | `檢索`, which also matches `检索` |
 
+#### Scenario: Two spellings that share one form are both searched
+
+- **WHEN** a query holds two terms whose simplified forms are the same but whose traditional forms differ
+- **THEN** turns written in either traditional form are found
+
+##### Example: Two ways to write Taiwan
+
+- **GIVEN** the turns `臺灣的資料`, `台灣的資料庫` and `台湾`
+- **WHEN** the query `台灣 臺灣` runs, and then `臺灣 台灣`
+- **THEN** each returns all three turns
+
 #### Scenario: Too many terms are refused
 
 - **WHEN** a query holds nine different terms
@@ -61,7 +72,7 @@ The query text SHALL be split into terms on white space; text inside a pair of d
 
 ### Requirement: Only conversation text and tool-call metadata can match
 
-A result SHALL come only from a record whose top-level `type` is `user` or `assistant` and which carries a `uuid`, a `sessionId` and a `timestamp`. Its searchable text SHALL be the message string, or the `text` blocks plus, for each `tool_use` block, the tool name and the fields `command`, `file_path`, `path`, `pattern`, `query`, `url` and `description`, each cut at 200 characters. Attachments, which include all text injected by hooks, thinking blocks, tool results and the bodies of written files SHALL NOT match. A turn whose only content is tool results SHALL NOT be a result. A `tool_use` block that calls `ltm_query` SHALL contribute no searchable text. The labels ltm adds when it renders tool metadata SHALL NOT match.
+A result SHALL come only from a record whose top-level `type` is `user` or `assistant` and which carries a `uuid`, a `sessionId` and a `timestamp`. Its searchable text SHALL be the message string, or the `text` blocks plus, for each `tool_use` block, the tool name and the fields `command`, `file_path`, `path`, `pattern`, `query`, `url` and `description`, each cut at 200 characters. Attachments, which include all text injected by hooks, thinking blocks, tool results and the bodies of written files SHALL NOT match. A turn whose only content is tool results SHALL NOT be a result. A `tool_use` block that calls `ltm_query` SHALL contribute no searchable text. The labels ltm adds when it renders tool metadata SHALL NOT match. A record whose text holds half of a UTF-16 surrogate pair as an escape sequence, which JavaScript writes when it cuts a string inside an emoji, SHALL be read with U+FFFD in its place.
 
 #### Scenario: Text outside the conversation does not match
 
@@ -127,7 +138,7 @@ The memory a search uses to choose its results SHALL NOT grow with the number of
 
 ### Requirement: Returned text is a verbatim passage whose cuts are marked
 
-The text returned with a result SHALL be one contiguous passage of the searchable text of its turn, character for character, chosen so that it contains as many different matched terms as fit. It SHALL be at most 600 characters. The result SHALL say whether text before or after the passage was left out, and SHALL list the terms its turn matched.
+The text returned with a result SHALL be one contiguous passage of the searchable text of its turn, character for character, chosen so that it contains as many different matched terms as fit. It SHALL be at most 600 characters. The result SHALL say whether text before or after the passage was left out, and SHALL list the terms its turn matched. The name of a tool is not text left out of a passage taken from a field of the same call. Text output MAY show every kind of line break as one kind, because it has to start each line with its own prefix; the JSON output SHALL keep the characters of the transcript.
 
 #### Scenario: A long turn is cut around its matches
 
@@ -142,7 +153,7 @@ The text returned with a result SHALL be one contiguous passage of the searchabl
 
 ### Requirement: Copies and repeated text take one result slot
 
-A turn that several searched files contain SHALL be one result carrying the session identifiers of all of them. Turns of any project in scope whose normalized text is identical SHALL be one result, the newest of them, with the number of others found; the number SHALL be presented as a lower bound.
+A turn that several searched files contain SHALL be one result carrying the session identifiers of all of them. Turns of any project in scope that match the same terms and whose text is identical apart from white space SHALL be one result, the newest of them, with the number of others found; the number SHALL be presented as a lower bound. A turn whose searchable text does not show all of a tool call, because a field was cut or a field outside the seven exists, SHALL NOT be merged with another turn: equal excerpts do not make equal calls.
 
 #### Scenario: A template does not fill the result list
 
@@ -157,7 +168,7 @@ A turn that several searched files contain SHALL be one result carrying the sess
 
 ### Requirement: A search stops at its deadline and says how far it got
 
-When a deadline is given, the search SHALL stop reading soon after it passes and SHALL return the results found so far. Files SHALL be searched in order of modification time, newest first. The report SHALL then state that the search is incomplete, how many files were not finished and their size, and the modification time after which every file in scope was searched. Without a deadline the search SHALL read every file in scope.
+When a deadline is given, the search SHALL stop reading soon after it passes and SHALL return the results found so far. Files SHALL be searched in order of modification time, newest first. The report SHALL then state that the search is incomplete, how many files were not finished and their size, and the modification time after which every file in scope was searched. Without a deadline the search SHALL read every file in scope. The same deadline SHALL bound the reading of the transcripts that the usage history points at, and an answer whose history was not read to the end SHALL say so.
 
 #### Scenario: An expired deadline yields a partial answer
 
@@ -172,7 +183,9 @@ When a deadline is given, the search SHALL stop reading soon after it passes and
 
 ### Requirement: The report states what was searched and what was not
 
-Every search SHALL report the number and size of the files it searched and the parts of the corpus it left out: subagent transcripts of the projects in scope with their number and size, other projects with their number, sessions excluded by the caller, and files or directories that could not be read. A line that contains a term but is not valid JSON, and a record that contains a term but lacks a usable pointer, SHALL be counted in the report. A search SHALL NOT treat an unreadable directory as an empty one.
+Every search SHALL report the number and size of the files it searched and the parts of the corpus it left out: subagent transcripts of the projects in scope with their number and size, other projects with their number, sessions excluded by the caller, and files or directories that could not be read. A file that could not be read SHALL NOT be counted as searched, and an excluded session that has no transcript in scope SHALL NOT be reported as excluded. When a match cannot be returned because its file was deleted or rewritten during the search, the file SHALL be reported as unreadable and the next match SHALL take its place. When more turns match than the limit allows, the report SHALL say that there are more. The report SHALL name the corpus root, because the file paths of the results are relative to it.
+
+A line that contains a term but is structurally broken JSON, and a record with a term in its conversation text but without the pointer fields, SHALL be counted in the report whatever the limit. A search SHALL NOT treat an unreadable directory as an empty one. A project directory that is a symbolic link SHALL be searched like any other; a linked directory inside a project SHALL NOT be followed, and the project SHALL then be reported as not completely read.
 
 #### Scenario: Left-out parts are named
 
@@ -184,6 +197,28 @@ Every search SHALL report the number and size of the files it searched and the p
 - **GIVEN** three projects, the current one with 2 conversation files and 3 subagent files
 - **WHEN** a default query runs
 - **THEN** the report says 2 files searched, 3 subagent files not searched, and 2 other projects not searched
+
+#### Scenario: More matches than the limit
+
+- **WHEN** more turns match than the limit allows
+- **THEN** the report says that others were left out and names the option that raises the limit
+
+##### Example: Four matches
+
+- **GIVEN** four turns that contain `zebra`
+- **WHEN** the query runs with a limit of 3, and then with a limit of 4
+- **THEN** the first report says that there are more matches and the second does not
+
+#### Scenario: A file disappears during the search
+
+- **WHEN** the file of the best match is deleted after it was scanned and before its text is read back
+- **THEN** the next match is returned and the report names the deleted file
+
+##### Example: The newest of two files
+
+- **GIVEN** a match in `P/S9.jsonl` from day 9 and one in `P/S1.jsonl` from day 1, and a limit of 1
+- **WHEN** `P/S9.jsonl` is deleted while `P/S1.jsonl` is being read
+- **THEN** the result is the turn of `P/S1.jsonl` and the report lists `P/S9.jsonl` as unreadable
 
 #### Scenario: An unreadable directory is reported
 
@@ -260,7 +295,7 @@ The order retrieval hands to the seam SHALL be band-major, and the selection of 
 
 ### Requirement: Query scope defaults to one project and widens only explicitly
 
-A query SHALL be scoped to the conversation transcripts of a single project by default. Transcripts of subagents, which Claude Code stores in a directory named `subagents`, SHALL be searched only when the caller asks for them, and other projects only when the caller asks for all projects. When no default project can be determined, the query SHALL fail asking for an explicit scope rather than silently widening. A query that finds little SHALL NOT widen by itself.
+A query SHALL be scoped to the conversation transcripts of a single project by default. Transcripts of subagents, which Claude Code stores in a directory named `subagents`, SHALL be searched only when the caller asks for them, and other projects only when the caller asks for all projects. When no default project can be determined, the query SHALL fail asking for an explicit scope rather than silently widening. Claude Code cuts a long directory name and appends a hash; the project of such a directory SHALL be identified by the working directory recorded in its transcripts, never by the shared beginning of the name alone. A query that finds little SHALL NOT widen by itself.
 
 #### Scenario: Ambiguous scope refuses instead of widening
 

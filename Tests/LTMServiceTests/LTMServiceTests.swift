@@ -170,11 +170,39 @@ func derivesTheProjectName() throws {
     let corpus = try C()
     let long = "/" + String(repeating: "a", count: 250)
     let cut = "-" + String(repeating: "a", count: 199) + "-x1y2z3"
-    for name in ["-Users-me-my-app-v1-2---", cut] { try corpus.write([], to: "\(name)/S.jsonl") }
+    try corpus.write([], to: "-Users-me-my-app-v1-2---/S.jsonl")
+    try corpus.write([SyntheticCorpus.line(["cwd": long])], to: "\(cut)/S.jsonl")
     func name(_ cwd: String) -> String? { LTMService.projectName(forWorkingDirectory: cwd, corpusRoot: corpus.root) }
     #expect(name("/Users/me/my_app/v1.2/專案") == "-Users-me-my-app-v1-2---")
     #expect(name(long) == cut)
     #expect(name("/Users/me") == nil)
-    try corpus.write([], to: "-\(String(repeating: "a", count: 199))-other/S.jsonl")
-    #expect(name(long) == nil, "兩個都符合時不猜")
+    #expect(name("/users/ME/my_app/v1.2/專案") == "-Users-me-my-app-v1-2---", "macOS 的路徑不分大小寫，目錄名沿用第一次的寫法")
+}
+
+@Test("太長而被截斷的 project 名：看對話檔裡記的工作目錄，不憑前綴猜")
+func identifiesTruncatedProjects() throws {
+    let corpus = try SyntheticCorpus()
+    let shared = "/" + String(repeating: "a", count: 230)
+    let directory = { (hash: String) in "-" + String(repeating: "a", count: 199) + "-" + hash }
+    func name(_ cwd: String) -> String? { LTMService.projectName(forWorkingDirectory: cwd, corpusRoot: corpus.root) }
+    func write(_ cwd: String, _ hash: String) throws {
+        try corpus.write([SyntheticCorpus.line(["type": "system", "cwd": cwd]), SyntheticCorpus.user("x")], to: "\(directory(hash))/S.jsonl")
+    }
+    try write(shared + "/sibling", "h1")
+    #expect(name(shared + "/mine") == nil, "只有別的專案符合前綴")
+    try write(shared + "/mine", "h2")
+    #expect(name(shared + "/mine") == directory("h2") && name(shared + "/sibling") == directory("h1"))
+}
+
+@Test("時限也管使用歷史：讀不完就說，不當成對話不見了")
+func theTimeLimitCoversTheHistory() throws {
+    let workspace = try ServiceWorkspace()
+    try workspace.write(["zebra 一", "zebra 二"])
+    let service = try workspace.service(withEvents: true)
+    _ = try service.query(workspace.request("zebra"), recordEvents: true)
+    let human = try #require(StrategyRegistry.make(RankingPolicyID("human-like")))
+    #expect(try !service.query(workspace.request("zebra"), strategy: human).isHistoryPartial)
+    var hurried = try workspace.request("zebra")
+    hurried.timeLimit = 0
+    #expect(try service.query(hurried, strategy: human).isHistoryPartial)
 }

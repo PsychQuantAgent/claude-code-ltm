@@ -80,7 +80,7 @@ The cue file SHALL be UTF-8 text with one POSIX extended regular expression per 
 
 ### Requirement: Session start reminds Claude that recall exists
 
-The plugin SHALL register a `SessionStart` hook that prints one line to stdout naming the `ltm_query` tool, saying that it takes a few short terms, and saying that prompts which refer to the past are pointed out again, for every `source` value (`startup`, `resume`, `clear`, `compact`). The hook SHALL run no query and SHALL exit 0 within 5 seconds.
+The plugin SHALL register a `SessionStart` hook that prints one line to stdout naming the `ltm_query` tool, saying that it takes a few short terms, and, unless `LTM_RECALL_MODE` is `off`, saying that prompts which refer to the past are pointed out again, for every `source` value (`startup`, `resume`, `clear`, `compact`). The hook SHALL run no query and SHALL exit 0 within 5 seconds.
 
 #### Scenario: Resume also reminds
 

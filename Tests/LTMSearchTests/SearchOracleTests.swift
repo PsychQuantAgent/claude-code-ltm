@@ -41,7 +41,8 @@ private func exhaustive(_ root: URL, _ query: SearchQuery, limit: Int) throws ->
             Expected(
                 project: entry.project, uuid: entry.turn.uuid, band: query.terms.count - entry.terms.count, score: score,
                 sources: entry.sources.sorted(), sessions: entry.sessions.sorted()),
-            Anchor.normalize(entry.turn.text), entry.turn.timestamp
+            // 顯示的文字不代表整則內容的 turn 不合併。
+            entry.turn.isWhole ? Anchor.normalize(entry.turn.text) : "\(entry.project)/\(entry.turn.uuid)", entry.turn.timestamp
         )
     }.sorted { a, b in
         if a.entry.band != b.entry.band { return a.entry.band < b.entry.band }

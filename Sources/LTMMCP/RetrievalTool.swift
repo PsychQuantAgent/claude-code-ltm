@@ -52,8 +52,8 @@ public enum RetrievalTool {
             description: """
                 在這台機器過去的 Claude Code 對話裡找字，直接讀原始對話檔。query 給幾個短的關鍵詞，不要給整句話：每個詞\
                 逐字比對，含越多個的排越前面。找不到就換說法再查（同義詞、英文原文、檔名、指令）。預設只搜目前專案的\
-                對話；回應會寫明哪些範圍沒搜、用哪個參數加進來。每筆結果附原始檔的路徑與 turn 的 uuid，需要上下文時\
-                去讀那個檔。
+                對話；回應會寫明哪些範圍沒搜、用哪個參數加進來。每筆結果附原始檔的路徑（相對於回應裡寫的那個目錄）與 turn \
+                的 uuid，需要上下文時去讀那個檔。
                 """,
             inputSchema: [
                 "type": "object",
@@ -110,14 +110,17 @@ public enum RetrievalTool {
             request.excludedSessions = Set([caller ?? configuration.fallbackSession].compactMap { $0 })
         }
         let outcome = try LTMService(corpusRoot: root).query(request)
-        return render(outcome, notes: configuration.notes + [firstAnswer.take()].compactMap { $0 })
+        return render(outcome, root: root, notes: configuration.notes + [firstAnswer.take()].compactMap { $0 })
     }
 
-    static func render(_ outcome: QueryOutcome, notes: [String]) -> String {
+    static func render(_ outcome: QueryOutcome, root: URL, notes: [String]) -> String {
         let before = notes.map { "⚠ \($0)" }
-        let after = CoverageText.lines(outcome.coverage, for: .tool)
+        let after = CoverageText.lines(outcome.coverage, for: .tool, root: root)
         guard !outcome.hits.isEmpty else {
-            let advice = "沒有找到。換個說法再查（同義詞、英文原文、檔名、指令），或照下面擴大範圍。"
+            // 沒搜完時不能說沒有。
+            let advice =
+                (outcome.coverage.cut == nil ? "沒有找到。" : "搜過的部分裡沒有找到，但時間到了，還沒搜完。")
+                + "換個說法再查（同義詞、英文原文、檔名、指令），或照下面擴大範圍。"
             return (before + [advice] + after).joined(separator: "\n")
         }
         let head = (before + [RetrievalBanner.untrusted, RetrievalBanner.authorityRule]).joined(separator: "\n")

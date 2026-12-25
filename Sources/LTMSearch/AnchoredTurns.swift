@@ -7,17 +7,25 @@ import LTMCore
 /// 整批讀完放進值型別：`CorpusReader` 會對每一筆事件問一次，不能每問一次就掃一次檔。
 public struct AnchoredTurns: CorpusReader {
     private let turns: [String: Turn]
+    /// 中途被叫停，有些 turn 沒找到是因為還沒讀到。
+    public let isPartial: Bool
 
     /// 不讀任何檔案；給不看歷史的策略用。
-    public static let none = AnchoredTurns(turns: [:])
+    public static let none = AnchoredTurns(turns: [:], isPartial: false)
 
-    private init(turns: [String: Turn]) { self.turns = turns }
+    private init(turns: [String: Turn], isPartial: Bool) {
+        self.turns = turns
+        self.isPartial = isPartial
+    }
 
     public func turn(id: String, inSource source: String) -> Turn? { turns[Self.key(source, id)] }
 
     private static func key(_ source: String, _ id: String) -> String { "\(source)/\(id)" }
 
-    public static func load(_ anchors: [Anchor], corpusRoot: URL) throws -> AnchoredTurns {
+    /// - Parameter shouldStop: 每讀一個區塊前問一次。
+    public static func load(
+        _ anchors: [Anchor], corpusRoot: URL, shouldStop: @escaping @Sendable () -> Bool = { false }
+    ) throws -> AnchoredTurns {
         let wanted = Dictionary(grouping: Set(anchors), by: \.source).mapValues { Set($0.map(\.turnID)) }
         guard !wanted.isEmpty else { return .none }
         let files = TranscriptFiles(corpusRoot: corpusRoot)
@@ -27,20 +35,22 @@ public struct AnchoredTurns: CorpusReader {
             guard let ids = wanted[source] else { continue }
             work += try files.list(.project(project)).files.map { ($0, source, ids) }
         }
-        let found = Slots<[String: Turn]>(count: work.count)
+        let found = Slots<(turns: [String: Turn], finished: Bool)>(count: work.count)
         let items = work
         DispatchQueue.concurrentPerform(iterations: items.count) { i in
-            autoreleasepool { found.set(i, read(items[i].file, source: items[i].source, ids: items[i].ids)) }
+            autoreleasepool { found.set(i, read(items[i].file, source: items[i].source, ids: items[i].ids, shouldStop)) }
         }
         var turns: [String: Turn] = [:]
         // 同一則 turn 的副本內容相同；先到先得，順序固定所以結果固定。
-        for part in found.values { turns.merge(part ?? [:]) { first, _ in first } }
-        return AnchoredTurns(turns: turns)
+        for part in found.values { turns.merge(part?.turns ?? [:]) { first, _ in first } }
+        return AnchoredTurns(turns: turns, isPartial: found.values.contains { $0?.finished != true })
     }
 
     private static let marker = ByteNeedle("\"uuid\":\"".utf8.map { ($0, false) })
 
-    private static func read(_ file: TranscriptFile, source: String, ids: Set<String>) -> [String: Turn] {
+    private static func read(
+        _ file: TranscriptFile, source: String, ids: Set<String>, _ shouldStop: () -> Bool
+    ) -> (turns: [String: Turn], finished: Bool) {
         var turns: [String: Turn] = [:]
         func search(_ bytes: UnsafePointer<UInt8>, _ range: Range<Int>) {
             var from = range.lowerBound
@@ -61,9 +71,9 @@ public struct AnchoredTurns: CorpusReader {
                 turns[key(source, id)] = Turn(id: id, role: turn.role, timestamp: turn.timestamp, text: turn.text)
             }
         }
-        _ = LineScanner(blockSize: 1 << 20).scan(
-            path: file.path, segment: FileSegment(file: 0, start: 0, end: nil), shouldStop: { false },
+        let ending = LineScanner(blockSize: 1 << 20).scan(
+            path: file.path, segment: FileSegment(file: 0, start: 0, end: nil), shouldStop: shouldStop,
             body: { bytes, range, _, _ in search(bytes, range) })
-        return turns
+        return (turns, ending != .stopped)
     }
 }

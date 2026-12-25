@@ -69,3 +69,10 @@ func refusesATermThatDoesNotFitAPassage() throws {
     }
     #expect(try SearchQuery(parsing: String(repeating: "x", count: 200)).terms.count == 1)
 }
+
+@Test("寫法互有重疊的兩個詞都留著；其中一個的寫法全都在另一個裡才算重複", arguments: [
+    ("發 髮", 2), ("髮 發", 2), ("乾 幹", 2), ("檢索 检索", 1), ("检索 檢索", 1), ("flock FLOCK", 1),
+])
+func keepsTermsThatOnlyOverlap(text: String, count: Int) throws {
+    #expect(try SearchQuery(parsing: text).terms.count == count)
+}

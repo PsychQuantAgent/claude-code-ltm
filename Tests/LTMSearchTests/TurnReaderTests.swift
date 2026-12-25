@@ -18,7 +18,7 @@ func readsAPlainPrompt() throws {
     let result = try #require(turn(SyntheticCorpus.user("為什麼用 flock？", id: "u-1", session: "S9", at: when)))
     #expect(result == TranscriptTurn(
         uuid: "u-1", sessionID: "S9", timestamp: when, role: "user", text: "為什麼用 flock？",
-        pieces: [TurnPiece(origin: nil, text: "為什麼用 flock？")]))
+        isWhole: true, pieces: [TurnPiece(origin: nil, text: "為什麼用 flock？")]))
 }
 
 @Test("工具呼叫只取工具名與七個欄位，欄位各取前 200 字並標明")
@@ -29,7 +29,7 @@ func readsToolMetadata() throws {
         SyntheticCorpus.tool("Bash", ["command": long, "description": "列出\n檔案", "content": "機密"]),
     ])))
     #expect(result.pieces == [
-        TurnPiece(origin: nil, text: "先看檔案"), TurnPiece(origin: "tool", text: "Bash"),
+        TurnPiece(origin: nil, text: "先看檔案"), TurnPiece(origin: "tool", text: "Bash", isToolName: true),
         TurnPiece(origin: "Bash command", text: String(repeating: "a", count: 200), isCut: true),
         TurnPiece(origin: "Bash description", text: "列出\n檔案"),
     ])

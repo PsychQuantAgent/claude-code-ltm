@@ -78,7 +78,7 @@ enum MarkCommand {
 
         do {
             let service = try CommandSupport.makeService(
-                needsEventStore: true, needsRecordStore: true)
+                history: .write, needsRecordStore: true)
             let anchor = try service.mark(
                 presentation: PresentationID(id: uuid), rank: rank, kind: chosen[0].kind)
             // **只印指標，不印內容**——與 `ltm memory` 同一條隱私紀律：這個命令的

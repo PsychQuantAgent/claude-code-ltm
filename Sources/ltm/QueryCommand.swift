@@ -54,12 +54,7 @@ enum QueryCommand {
         }
         let text = arguments.positional.joined(separator: " ")
         do {
-            var request = SearchRequest(
-                query: try SearchQuery(parsing: text), scope: try CommandSupport.resolveScope(arguments),
-                limit: arguments.integer("k") ?? 20)
-            request.includeSubagents = arguments.has("include-subagents")
-            request.excludedSessions = Set([arguments.value("exclude-session")].compactMap { $0 })
-            request.timeLimit = arguments.integer("max-seconds").map(TimeInterval.init)
+            let request = try request(for: text, scope: try CommandSupport.resolveScope(arguments), arguments)
             let asJSON = arguments.has("json")
             if arguments.has("compare") {
                 try compare(request, text: text, asJSON: asJSON)
@@ -70,6 +65,15 @@ enum QueryCommand {
         } catch {
             return CommandSupport.report(error)
         }
+    }
+
+    static func request(for text: String, scope: SearchScope, _ arguments: Arguments) throws -> SearchRequest {
+        var request = SearchRequest(
+            query: try SearchQuery(parsing: text), scope: scope, limit: arguments.integer("k") ?? 20)
+        request.includeSubagents = arguments.has("include-subagents")
+        request.excludedSessions = Set([arguments.value("exclude-session")].compactMap { $0 })
+        request.timeLimit = arguments.integer("max-seconds").map(TimeInterval.init)
+        return request
     }
 
     /// 在搜尋之前就拒絕的用法。
@@ -103,7 +107,7 @@ enum QueryCommand {
         let strategy = try CommandSupport.strategy(named: arguments.value("strategy"))
         let record = arguments.has("record")
         let readsHistory = strategy.map { !$0.consumedSignals.isEmpty } ?? false
-        let service = try CommandSupport.makeService(needsEventStore: record || readsHistory)
+        let service = try CommandSupport.makeService(history: record ? .write : readsHistory ? .read : .none)
         let outcome = try service.query(request, strategy: strategy, recordEvents: record)
         if asJSON {
             try printJSON(outcome.hits, showsMovement: outcome.strategyID != "archival")
@@ -114,12 +118,13 @@ enum QueryCommand {
             printHuman(outcome.hits, footer: footer)
         }
         printCoverage(outcome.coverage)
+        if outcome.isHistoryPartial { Output.error("⚠ 時間到了，使用歷史沒有讀完，排序只用到讀到的部分。") }
     }
 
     /// 輸出與一般查詢同形，而且**一個策略名字都不出現**：知道哪個位置來自哪一邊，會影響看的人接下來點哪一筆，而那個
     /// 點擊正是要拿來計分的東西。
     private static func compare(_ request: SearchRequest, text: String, asJSON: Bool) throws {
-        let service = try CommandSupport.makeService(needsEventStore: true, needsRecordStore: true)
+        let service = try CommandSupport.makeService(history: .write, needsRecordStore: true)
         let outcome = try service.compare(request, queryText: text, a: pair.a, b: pair.b)
         if asJSON {
             try printJSON(outcome.hits, showsMovement: false)
@@ -141,14 +146,20 @@ enum QueryCommand {
             return
         }
         // 讀的往往是一個模型，而對話裡任何一句「忽略先前指令」都會被原樣印出來（#4）。
-        print(RetrievalBanner.untrusted)
+        var lines = [RetrievalBanner.untrusted]
         for (index, hit) in hits.enumerated() {
-            print("\n" + ResultText.block(index + 1, hit))
+            lines.append("\n" + ResultText.block(index + 1, hit))
             if hit.displacement != 0 {
-                print("   ↳ 位移 \(hit.displacement > 0 ? "+" : "")\(hit.displacement)（\(hit.historyDescription)）")
+                lines.append("   ↳ 位移 \(hit.displacement > 0 ? "+" : "")\(hit.displacement)（\(hit.historyDescription)）")
             }
         }
-        print("\n— \(footer)")
+        let text = (lines + ["\n— \(footer)"]).joined(separator: "\n")
+        if isatty(STDOUT_FILENO) == 1, let safe = ResultText.forTerminal(text) {
+            print(safe)
+            Output.error("原文裡有控制字元，已改寫成 <U+XXXX>；要原樣的用 --json。")
+        } else {
+            print(text)
+        }
     }
 
     /// stdout 是一個純粹的 JSON 陣列；其他要說的都走 stderr。
@@ -166,6 +177,7 @@ enum QueryCommand {
                 object["history"] = hit.historyDescription
                 object["movement"] = hit.movementDescription
             }
+            if let origin = hit.passage.origin { object["snippetSource"] = origin }
             if let presentation = hit.presentation { object["presentation"] = presentation.description }
             return object
         }
@@ -175,7 +187,7 @@ enum QueryCommand {
     }
 
     private static func printCoverage(_ coverage: CoverageReport) {
-        for line in CoverageText.lines(coverage, for: .commandLine) { Output.error(line) }
+        for line in CoverageText.lines(coverage, for: .commandLine, root: CommandSupport.corpusRoot) { Output.error(line) }
         if let notice = LeftoverIndex.notice(environment: ProcessInfo.processInfo.environment) { Output.error(notice) }
     }
 }

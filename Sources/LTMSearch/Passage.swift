@@ -53,8 +53,9 @@ extension Passage {
         let upper = max(aligned(index(end), in: text, forward: false), index(chosen.end))
         return Passage(
             text: String(text[lower..<upper]), origin: piece.origin,
-            isCutBefore: lower > text.startIndex || chosen.piece > 0,
-            isCutAfter: upper < text.endIndex || piece.isCut || chosen.piece + 1 < pieces.count)
+            isCutBefore: lower > text.startIndex || pieces[..<chosen.piece].contains { !$0.isToolName },
+            isCutAfter: upper < text.endIndex || piece.isCut
+                || pieces[(chosen.piece + 1)...].contains { !$0.isToolName })
     }
 
     /// 移到最近的字元邊界。單一字元長到離譜時退而求其次，停在 Unicode scalar 的邊界。
@@ -74,64 +75,43 @@ extension Passage {
         return scalar
     }
 
-    /// 含最多種詞的最短區間，以 UTF-16 位移表示。每個詞最多看前 200 次出現，一則塞滿同一個詞的 turn 不會拖慢它。
+    /// 含最多種詞的一段，以 UTF-16 位移表示。同樣多時取最先湊齊的。
+    ///
+    /// 依出現的先後走一遍，每個詞只記最後一次在哪裡：湊得最齊的那一段，一定結束在某次出現，而且每個詞都取離它
+    /// 最近的那一次。所以同一個詞出現幾萬次也不必全部記下來。
     private static func densestWindow(
         in text: String, terms: [SearchTerm], limit: Int
     ) -> (start: Int, end: Int, distinct: Int)? {
         let bytes = Array(text.utf8)
-        var found: [(start: Int, end: Int, term: Int)] = []
-        bytes.withUnsafeBufferPointer { buffer in
-            guard let base = buffer.baseAddress else { return }
-            for (index, term) in terms.enumerated() {
-                for needle in term.textNeedles {
-                    var from = 0
-                    var seen = 0
-                    while seen < 200, let at = needle.firstOccurrence(in: base, from: from, to: buffer.count) {
-                        found.append((at, at + needle.count, index))
-                        from = at + needle.count
-                        seen += 1
-                    }
+        return bytes.withUnsafeBufferPointer { buffer -> (start: Int, end: Int, distinct: Int)? in
+            guard let base = buffer.baseAddress else { return nil }
+            /// 接續位元組不算；四位元組的字元在 UTF-16 是兩個單位。
+            func units(_ range: Range<Int>) -> Int {
+                range.reduce(0) { $0 + (base[$1] & 0xC0 == 0x80 ? 0 : base[$1] >= 0xF0 ? 2 : 1) }
+            }
+            var searches = terms.indices.flatMap { term in
+                terms[term].textNeedles.map { needle in
+                    (term: term, needle: needle, next: needle.firstOccurrence(in: base, from: 0, to: buffer.count))
                 }
             }
-        }
-        guard !found.isEmpty else { return nil }
-        found.sort { ($0.start, $0.end) < ($1.start, $1.end) }
-        let offsets = utf16Offsets(of: Set(found.flatMap { [$0.start, $0.end] }).sorted(), in: bytes)
-
-        var best = (start: offsets[found[0].start]!, end: offsets[found[0].end]!, distinct: 1)
-        for i in found.indices {
-            let start = offsets[found[i].start]!
-            var covered: Set<Int> = []
-            for j in i..<found.count {
-                let end = offsets[found[j].end]!
-                if end - start > limit { break }
-                if covered.insert(found[j].term).inserted, covered.count > best.distinct {
-                    best = (start, end, covered.count)
-                }
+            var latest: [Int?] = Array(repeating: nil, count: terms.count)
+            var best: (start: Int, end: Int, distinct: Int)?
+            var (position, positionUnits) = (0, 0)
+            while let first = searches.indices.filter({ searches[$0].next != nil }).min(by: { searches[$0].next! < searches[$1].next! }) {
+                let (term, needle, at) = (searches[first].term, searches[first].needle, searches[first].next!)
+                searches[first].next = needle.firstOccurrence(in: base, from: at + needle.count, to: buffer.count)
+                positionUnits += units(position..<at)
+                position = at
+                latest[term] = positionUnits
+                let end = positionUnits + units(at..<(at + needle.count))
+                let inside = latest.compactMap { $0 }.filter { end - $0 <= limit }
+                if inside.count > best?.distinct ?? 0 { best = (inside.min()!, end, inside.count) }
+                if best?.distinct == terms.count { break }
             }
-            if best.distinct == terms.count { break }
+            // 詞本身比 `limit` 長時 `inside` 是空的；那時給它的開頭。
+            guard var best = best ?? latest.compactMap({ $0 }).first.map({ ($0, $0 + limit, 1) }) else { return nil }
+            best.end = min(best.end, best.start + limit)
+            return best
         }
-        best.end = min(best.end, best.start + limit)
-        return best
-    }
-
-    /// 位元組位移 → UTF-16 位移，一次走完。`wanted` 要遞增。
-    private static func utf16Offsets(of wanted: [Int], in bytes: [UInt8]) -> [Int: Int] {
-        var result: [Int: Int] = [:]
-        var units = 0
-        var next = 0
-        for (position, byte) in bytes.enumerated() {
-            while next < wanted.count, wanted[next] == position {
-                result[position] = units
-                next += 1
-            }
-            // 接續位元組不算；四位元組的字元在 UTF-16 是兩個單位。
-            if byte & 0xC0 != 0x80 { units += byte >= 0xF0 ? 2 : 1 }
-        }
-        while next < wanted.count {
-            result[wanted[next]] = units
-            next += 1
-        }
-        return result
     }
 }

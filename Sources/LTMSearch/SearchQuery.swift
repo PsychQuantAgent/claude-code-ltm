@@ -16,6 +16,11 @@ public struct SearchTerm: Sendable, Equatable {
         textNeedles = variants.map { ByteNeedle(text: $0) }
     }
 
+    /// 找得到這個詞的地方，用 `other` 都找得到。
+    ///
+    /// 只有一種寫法相同不算：「台灣」與「臺灣」的簡體都是「台湾」，把後者當成重複丟掉，寫「臺灣」的就找不到了。
+    func isCovered(by other: SearchTerm) -> Bool { textNeedles.allSatisfy(other.textNeedles.contains) }
+
     /// `JSON.stringify` 會寫出的位元組：引號、反斜線與控制字元跳脫，其他字元原樣。
     ///
     /// 跳脫序列裡的字母要分大小寫（`\n` 不是 `\N`）。會把中文寫成 `\uXXXX` 的寫入者不在支援範圍內：Claude Code
@@ -69,7 +74,7 @@ public struct SearchQuery: Sendable, Equatable {
 
     public let terms: [SearchTerm]
 
-    /// 以空白切開；成對的雙引號裡是一個詞，可以含空白。重複的詞（含繁簡互為變體的）只算一次。
+    /// 以空白切開；成對的雙引號裡是一個詞，可以含空白。重複的詞（含同一個詞的繁簡寫法）只算一次。
     public init(parsing text: String) throws {
         var terms: [SearchTerm] = []
         for word in Self.words(in: text) {
@@ -77,10 +82,12 @@ public struct SearchQuery: Sendable, Equatable {
                 throw SearchQueryError.termTooLong(length: word.utf16.count)
             }
             let term = SearchTerm(word)
-            let isRepeat = terms.contains { known in
-                known.textNeedles.contains { term.textNeedles.contains($0) }
+            if terms.contains(where: { term.isCovered(by: $0) }) { continue }
+            if let narrower = terms.firstIndex(where: { $0.isCovered(by: term) }) {
+                terms[narrower] = term
+            } else {
+                terms.append(term)
             }
-            if !isRepeat { terms.append(term) }
         }
         guard !terms.isEmpty else { throw SearchQueryError.noTerms }
         // 具名拒絕而不是取前 8 個：安靜地少找幾個詞，回答的就是另一個問題。

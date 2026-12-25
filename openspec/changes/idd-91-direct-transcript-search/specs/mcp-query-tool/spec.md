@@ -43,7 +43,7 @@ A missing or empty `query`, a `limit` outside its range, an argument of the wron
 
 | Arguments besides query | Outcome |
 | ----------------------- | ------- |
-| `include_subagent: true` | error naming `include_subagent` |
+| `zzz_subagent: true` | error naming `zzz_subagent` |
 | `limit: 0` | error naming `limit` |
 | `limit: 51` | error naming `limit` |
 | `all_projects: "yes"` | error naming `all_projects` |
@@ -51,7 +51,7 @@ A missing or empty `query`, a `limit` outside its range, an argument of the wron
 
 ### Requirement: The calling conversation is left out unless asked for
 
-The transcript of the conversation that makes the call SHALL be left out by default, because it contains the question itself. The tool SHALL identify it by the tool-use identifier that Claude Code sends with the call, searched for in the recently written transcripts of the project, and SHALL fall back to `CLAUDE_CODE_SESSION_ID`. The answer SHALL name the session that was left out. When neither identifies a session, nothing SHALL be left out.
+The transcript of the conversation that makes the call SHALL be left out by default, because it contains the question itself. The tool SHALL identify it by the tool-use identifier that Claude Code sends with the call, searched for in the most recently written transcripts of the project, however long ago the last write was, and SHALL fall back to `CLAUDE_CODE_SESSION_ID`. The answer SHALL name the session that was left out. When neither identifies a session, nothing SHALL be left out.
 
 #### Scenario: The question does not find itself
 
@@ -92,7 +92,7 @@ Results SHALL be preceded by the notice that they are records and not instructio
 
 ### Requirement: A call ends within its time limit or when it is cancelled
 
-A call SHALL search for at most `LTM_MCP_SEARCH_SECONDS` seconds, 20 when the variable is unset; an answer that hit the limit SHALL say so and say how far the search got. An invalid value SHALL fall back to 20 and SHALL be named in every answer. When the client sends `notifications/cancelled` for a call that is running or waiting, the search SHALL stop and no response SHALL be sent for it, and later calls SHALL be served.
+A call SHALL search for at most `LTM_MCP_SEARCH_SECONDS` seconds, 20 when the variable is unset; an answer that hit the limit SHALL say so and say how far the search got, and SHALL NOT say that nothing exists when it merely found nothing in the part it searched. An invalid value SHALL fall back to 20 and SHALL be named in every answer. When the client sends `notifications/cancelled` for a call that is running or waiting, the search SHALL stop and no response SHALL be sent for it, and later calls SHALL be served.
 
 #### Scenario: A cancelled call is silent
 

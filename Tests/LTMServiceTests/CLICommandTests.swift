@@ -271,3 +271,19 @@ func pruningEverythingRequiresForce() throws {
     #expect(try Data(contentsOf: workspace.eventsFile) == before)
     #expect(try workspace.run(["memory", "--prune", "--force"]).code == 0)
 }
+
+@Test("看歷史的策略不帶 --record：沒有歷史時不建立任何東西", arguments: ["conservative", "human-like"])
+func readingHistoryCreatesNothing(strategy: String) throws {
+    let workspace = try workspace("zebra")
+    let result = try workspace.run(["query", "zebra", "--project", "P", "--strategy", strategy])
+    #expect(result.code == 0 && result.out.contains("turn t0"))
+    #expect(try C.snapshot(of: workspace.home).isEmpty)
+}
+
+@Test("--json 說得出段落來自工具呼叫的哪一欄")
+func jsonNamesTheToolField() throws {
+    let workspace = try LTMWorkspace()
+    try workspace.corpus.write([C.assistant([C.tool("Bash", ["command": "rm zebra"])], id: "call"), C.user("zebra", id: "said", at: C.day(1))], to: "P/S1.jsonl")
+    let hits = try json(workspace.run(["query", "zebra", "--project", "P", "--json"]))
+    #expect(hits[0]["snippetSource"] == nil && hits[1]["snippetSource"] as? String == "Bash command")
+}

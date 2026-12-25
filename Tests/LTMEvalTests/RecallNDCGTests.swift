@@ -65,35 +65,6 @@ import Testing
     #expect(ndcg == 0.0, "top-10 窗外沒有貢獻，但仍算 recalled（區別於完全沒被檢索到）")
 }
 
-// MARK: - 三軌分報（Task 2.1/2.2）
-
-@Test func singleChannelDegradationIsVisibleInTheBreakdown() {
-    let expected = evalAnchor("target")
-    let others = (0..<19).map { evalAnchor("other-\($0)") }
-
-    // lexical 完全沒找到；vector 與 fused 都在第一名找到。
-    let lexicalOnly = others
-    let vectorOnly = [expected] + others
-    let fused = [expected] + others
-
-    let breakdown = ChannelBreakdown(
-        lexical: scoreRecallAndRanking(retrieved: lexicalOnly, expected: expected),
-        vector: scoreRecallAndRanking(retrieved: vectorOnly, expected: expected),
-        fused: scoreRecallAndRanking(retrieved: fused, expected: expected))
-
-    #expect(breakdown.lexical == .notRecalled)
-    guard case .recalled(let vectorNDCG) = breakdown.vector else {
-        Issue.record("vector channel should have recalled the expected anchor")
-        return
-    }
-    guard case .recalled(let fusedNDCG) = breakdown.fused else {
-        Issue.record("fused channel should have recalled the expected anchor")
-        return
-    }
-    #expect(vectorNDCG == 1.0)
-    #expect(fusedNDCG == 1.0)
-}
-
 @Test func anExpectedAnchorBeyondTheRecallWindowIsNotRecalled() throws {
     // **這條是 recall 窗的回歸鎖。** 它先前不存在，於是 `prefix(recallK)` 是死碼：
     // 實測把它整段拿掉（`retrieved.firstIndex(of:)`），60 條測試照樣全綠（#16 verify）。

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 一行原始位元組裡，搜得到的文字在哪幾段。
+/// 一行原始位元組裡，搜得到的文字在哪幾段，以及指標的欄位在不在。
 ///
 /// 含有詞的行大多不是命中：詞在工具輸出、檔案內容或欄位名稱裡。完整解析那些行是搜尋裡最貴的一步，所以先問一個
 /// 便宜的問題：詞有沒有落在 `message.content` 的文字或工具呼叫裡。這裡只認 JSON 的括號與字串，不解碼。
@@ -9,16 +9,26 @@ import Foundation
 struct SearchableSpans {
     private struct Unreadable: Error {}
 
+    struct Found: Equatable {
+        var spans: [Range<Int>] = []
+        /// `uuid`、`sessionId`、`timestamp` 三個欄位都有。
+        var hasPointer = false
+    }
+
     private let bytes: UnsafePointer<UInt8>
     private let end: Int
 
-    static func find(in bytes: UnsafePointer<UInt8>, length: Int) -> [Range<Int>]? {
-        try? SearchableSpans(bytes: bytes, end: length).spans()
+    static func find(in bytes: UnsafePointer<UInt8>, length: Int) -> Found? {
+        try? SearchableSpans(bytes: bytes, end: length).find()
     }
 
-    private func spans() throws -> [Range<Int>] {
+    private func find() throws -> Found {
         var found: [Range<Int>] = []
+        var (uuid, session, timestamp) = (false, false, false)
         let close = try members(at: skipSpace(0)) { key, value in
+            if isKey(key, "uuid") { uuid = true }
+            if isKey(key, "sessionId") { session = true }
+            if isKey(key, "timestamp") { timestamp = true }
             guard isKey(key, "message"), bytes[value] == UInt8(ascii: "{") else { return try skipValue(value) }
             return try members(at: value) { key, value in
                 guard isKey(key, "content") else { return try skipValue(value) }
@@ -41,7 +51,7 @@ struct SearchableSpans {
             }
         }
         guard skipSpace(close) == end else { throw Unreadable() }
-        return found
+        return Found(spans: found, hasPointer: uuid && session && timestamp)
     }
 
     /// `TurnReader.pieces` 會取文字的那兩種 block。帶跳脫的寫法不解碼，當作搜得到。

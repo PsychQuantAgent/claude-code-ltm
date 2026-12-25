@@ -8,7 +8,7 @@ import Testing
 private func spans(_ line: String) -> [String]? {
     let bytes = Array(line.utf8)
     return bytes.withUnsafeBufferPointer { buffer in
-        SearchableSpans.find(in: buffer.baseAddress!, length: buffer.count)?.map {
+        SearchableSpans.find(in: buffer.baseAddress!, length: buffer.count)?.spans.map {
             String(decoding: buffer[$0], as: UTF8.self)
         }
     }

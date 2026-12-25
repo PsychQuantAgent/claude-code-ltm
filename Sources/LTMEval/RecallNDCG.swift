@@ -56,24 +56,3 @@ public func scoreRecallAndRanking(
     let dcg = 1.0 / log2(Double(rank + 2))
     return .recalled(ndcgAt10: dcg)
 }
-
-/// 同一次查詢，三個檢索通道（lexical-only／vector-only／fused）各自的兩階段結果。
-///
-/// **三個欄位都呼叫同一個 `scoreRecallAndRanking`**，不是三份各自維護的實作——
-/// 本 repo 已經在 `RankingReason` 的歷史上踩過「三份幾乎相同的 switch，各自帶著
-/// 自己的局部修法」這個形狀（見 `Sources/LTMQuery/Strategies/HumanLikeStrategy.swift`），
-/// 這裡刻意用「一個函式、三個呼叫點」避免同一件事重演。
-///
-/// 見 design.md 的「Three-track reporting is a report shape, not three separate
-/// comparison runs」。
-public struct ChannelBreakdown: Sendable, Equatable {
-    public let lexical: RecallNDCGOutcome
-    public let vector: RecallNDCGOutcome
-    public let fused: RecallNDCGOutcome
-
-    public init(lexical: RecallNDCGOutcome, vector: RecallNDCGOutcome, fused: RecallNDCGOutcome) {
-        self.lexical = lexical
-        self.vector = vector
-        self.fused = fused
-    }
-}

@@ -32,6 +32,7 @@ Each file is read in blocks of 1 MiB with `pread` into a buffer owned by the wor
 
 - `pread` instead of `mmap`: a transcript that is truncated while it is mapped kills the process with `SIGBUS`, and an MCP server must survive that.
 - The buffer grows only when one line is longer than the block. The memory bound is workers × max(1 MiB, longest line).
+- Most lines that contain a term are not matches: the term is in tool output, in the body of a file, or in a field name. Before a line is decoded, `SearchableSpans` walks its brackets and strings, without decoding, and asks whether a term lies in `message.content` text or in a tool call. It may only skip a line, never confirm one; a line whose structure it cannot follow is decoded.
 - Alternative rejected: decode everything and search the decoded text. It is simpler and is kept as the oracle in tests, but decodes the whole corpus for every query.
 
 ### D2. Terms are literal, split on white space, at most 8
@@ -50,17 +51,17 @@ Turns that match the same terms have the same base score. `conservative` may the
 
 The rarity of a term is known only when the scan ends, so a single top-k cannot be kept while scanning. Turns with the same set of matched terms have the same score, whatever the rarities turn out to be. The scan therefore keeps the k newest turns for each of the at most 255 combinations and merges them at the end. Every turn of the exact answer is among them, so the result equals ranking all matches, and memory is bounded by 255 × k small records (file, offset, length, identifiers), not texts. Only the k winners are read again to produce passages.
 
-A line whose raw bytes contain c terms can match at most c terms after decoding. Once k groups with more than c matched terms are known, such a line cannot enter the result and is not parsed.
+A line whose raw bytes contain c terms can match at most c terms after decoding. Once enough groups with more than c matched terms are known, such a line cannot enter the result and is not parsed. The scan keeps k + 1 groups instead of k, so the report can say whether there were more. A line that is structurally broken, or that lacks a pointer field, is parsed regardless, so that the number of damaged lines does not depend on the limit.
 
 ### D5. Copies and repeated text take one slot
 
 - The same turn (project and `uuid`) in several files, which resuming a session produces, is one hit whose `sessions` holds every searched file that contains it.
-- Different turns with identical normalized text, such as skill bodies and templates (#77), collapse into the newest one, with a count of the others. The count is a lower bound: turns that fell out of the bounded selection are not counted, and the response words it as "at least".
+- Different turns that match the same terms and have the same text apart from white space, such as skill bodies and templates (#77), collapse into the newest one, with a count of the others. Tool calls of which only an excerpt is searchable are never collapsed: two commands may share their first 200 characters. The count is a lower bound: turns that fell out of the bounded selection are not counted, and the response words it as "at least".
 - A `tool_use` block that calls `ltm_query` contributes no text (#62). Its query string is a question, not a memory.
 
 ### D6. The calling conversation is left out by default and named
 
-The user's question is in the newest transcript, contains the query terms, and would rank first every time. Claude Code passes the identifier of the call in `_meta["claudecode/toolUseId"]`. The tool looks for that identifier in the last 4 MiB of the project's transcripts that changed in the last 10 minutes; the file that contains it is the calling conversation. When there is no match it falls back to `CLAUDE_CODE_SESSION_ID`, which goes stale after `/clear` because a stdio server keeps the value it was started with. The response names the excluded session and says how to include it, so a wrong guess is visible and one call away from being corrected. This matters after compaction, when the model may need the start of its own conversation.
+The user's question is in the newest transcript, contains the query terms, and would rank first every time. Claude Code passes the identifier of the call in `_meta["claudecode/toolUseId"]`. The tool looks for that identifier in the last 4 MiB of the project's 20 most recently changed transcripts, without a limit on their age, because a call can wait a long time for the user's permission; the file that contains it is the calling conversation. When there is no match it falls back to `CLAUDE_CODE_SESSION_ID`, which goes stale after `/clear` because a stdio server keeps the value it was started with. The response names the excluded session and says how to include it, so a wrong guess is visible and one call away from being corrected. This matters after compaction, when the model may need the start of its own conversation.
 
 ### D7. Newest files first; a deadline returns what was found
 
@@ -72,7 +73,7 @@ The directory walk already lists every transcript of the projects in scope, so t
 
 ### D9. Anchors without the index
 
-An anchor needs the project name, the turn and the key, all available at query time. The stored history is resolved by reading the files of the projects its anchors point to, looking for the turn identifiers in one pass, only when a strategy reads history. The Keychain key is loaded only when events are read or written; every other query uses a random key for the lifetime of the process, so the MCP server never opens a Keychain dialog.
+An anchor needs the project name, the turn and the key, all available at query time. The stored history is resolved by reading the files of the projects its anchors point to, looking for the turn identifiers in one pass, only when a strategy reads history, and under the same deadline as the search. The Keychain key is loaded only when events are read or written; every other query uses a random key for the lifetime of the process, so the MCP server never opens a Keychain dialog.
 
 The generation identifier becomes the version of the retrieval rule (`direct-search-1`). It changes when the extraction, band or score rule changes, which is what makes two result lists incomparable.
 

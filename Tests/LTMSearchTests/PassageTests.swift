@@ -80,3 +80,22 @@ func shortensAroundTheMatch() throws {
     #expect(shorter.text.count <= 60 && shorter.text.contains("flock"))
     #expect(shorter.origin == "Bash command" && shorter.isCutBefore && shorter.isCutAfter)
 }
+
+@Test("同一個詞先出現幾百次，仍然挑得到所有的詞都在的那一處")
+func looksPastManyRepeats() throws {
+    let text = String(repeating: "flock ", count: 300) + String(repeating: "x", count: 900) + " flock 與 inode"
+    #expect(try passage([text], "flock inode").text.contains("flock 與 inode"))
+}
+
+@Test("工具呼叫的名稱不算「前面還有」；別的內容才算")
+func aWholeCommandIsNotCut() throws {
+    func cut(_ blocks: [[String: Any]]) throws -> [Bool] {
+        let passage = Passage.best(of: TurnReader.pieces(of: blocks), terms: try SearchQuery(parsing: "zebra").terms)
+        return [passage.isCutBefore, passage.isCutAfter]
+    }
+    let command = SyntheticCorpus.tool("Bash", ["command": "rm zebra"])
+    #expect(try cut([command]) == [false, false])
+    #expect(try cut([SyntheticCorpus.text("先刪掉"), command]) == [true, false])
+    #expect(try cut([command, SyntheticCorpus.tool("Bash", ["command": "ls"])]) == [false, true])
+    #expect(try cut([SyntheticCorpus.tool("Bash", ["command": "rm zebra", "description": "x"])]) == [false, true])
+}

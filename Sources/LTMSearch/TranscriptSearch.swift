@@ -80,6 +80,8 @@ public struct CoverageReport: Sendable, Equatable {
     /// 含有查詢的詞、但缺指標而不能回傳的對話。
     public var unusableRecords = 0
     public var cut: Cut?
+    /// 命中的比 `limit` 多，有些沒有列出來。
+    public var hasMore = false
 
     public init(scope: SearchScope) { self.scope = scope }
 }
@@ -87,7 +89,7 @@ public struct CoverageReport: Sendable, Equatable {
 public struct SearchOutcome: Sendable, Equatable {
     public let turns: [ScoredTurn]
     public let coverage: CoverageReport
-    /// 完整解析了幾行。搜尋的時間主要花在這裡，量測要看得到它。
+    /// 完整解析了幾行，給量測看。
     public let parsedLines: Int
 }
 
@@ -116,17 +118,27 @@ public struct TranscriptSearch: Sendable {
         let listing = try files.list(request.scope)
         var coverage = CoverageReport(scope: request.scope)
         coverage.otherProjects = listing.otherProjects
-        coverage.excludedSessions = request.excludedSessions.sorted()
         coverage.unreadable = listing.unreadableProjects
 
         var targets: [TranscriptFile] = []
-        for file in listing.files where !request.excludedSessions.contains(file.sessionName) {
-            if file.isSubagent, !request.includeSubagents {
+        var excluded: Set<String> = []
+        for file in listing.files {
+            if request.excludedSessions.contains(file.sessionName) {
+                excluded.insert(file.sessionName)
+            } else if file.isSubagent, !request.includeSubagents {
                 coverage.subagentsLeftOut.add(file)
             } else {
                 targets.append(file)
             }
         }
+        // 只說真的有、而且真的跳過的。打錯的識別碼什麼都沒排除，說成排除了就是騙人。
+        coverage.excludedSessions = excluded.sorted()
+
+        // 多留一名：這樣才知道後面還有沒有。
+        var internalRequest = request
+        internalRequest.limit += 1
+        let request = internalRequest
+        let limit = request.limit - 1
 
         let segments = targets.enumerated().flatMap {
             FileSegment.split(file: $0.offset, size: $0.element.size, length: segmentLength)
@@ -162,21 +174,34 @@ public struct TranscriptSearch: Sendable {
         guard !shared.isCancelled else { throw Cancelled() }
 
         let total = shared.total(request: request)
-        coverage.unreadable += Set(shared.unreadable).sorted()
+        var unreadable = Set(shared.unreadable)
         coverage.damagedLines = total.damagedLines
         coverage.unusableRecords = total.unusableRecords
         let unfinished = Set(segments.indices.filter { !shared.isFinished($0) }.map { segments[$0].file })
         var remaining = FileTally()
         for (index, file) in targets.enumerated() {
+            if unreadable.contains(file.key) { continue }
             if unfinished.contains(index) { remaining.add(file) } else { coverage.searched.add(file) }
         }
         // `targets` 是新到舊，所以第一個沒搜完的檔就是界線。
         if let first = unfinished.min() {
             coverage.cut = .init(remaining: remaining, searchedBackTo: targets[first].modified)
         }
-        return SearchOutcome(
-            turns: rank(total, request: request).compactMap { load($0, from: targets, query: request.query) },
-            coverage: coverage, parsedLines: total.parsedLines)
+        var turns: [ScoredTurn] = []
+        for candidate in rank(total) {
+            if turns.count == limit {
+                coverage.hasMore = true
+                break
+            }
+            if let turn = load(candidate, from: targets, query: request.query) {
+                turns.append(turn)
+            } else {
+                // 掃描之後檔案被刪掉或改寫了。那一筆回傳不了，但不能當作沒有這回事。
+                unreadable.formUnion(candidate.group.holders.map { targets[$0.location.file].key })
+            }
+        }
+        coverage.unreadable += unreadable.sorted()
+        return SearchOutcome(turns: turns, coverage: coverage, parsedLines: total.parsedLines)
     }
 
     private struct Ranked {
@@ -185,7 +210,7 @@ public struct TranscriptSearch: Sendable {
     }
 
     /// 命中的詞數、詞的稀有度、時間，依序決定先後。
-    private func rank(_ scan: SegmentScan, request: SearchRequest) -> [Ranked] {
+    private func rank(_ scan: SegmentScan) -> [Ranked] {
         let total = Double(scan.matchingLines)
         let rarity = scan.linesPerTerm.map { $0 > 0 ? log(total / Double($0)) : 0 }
         let ranked = scan.selection.buckets.flatMap { terms, groups in
@@ -193,13 +218,12 @@ public struct TranscriptSearch: Sendable {
             let score = rarity.indices.reduce(0.0) { terms & (1 << $1) != 0 ? $0 + rarity[$1] : $0 }
             return groups.map { Ranked(group: $0, score: score) }
         }
-        return Array(
-            ranked.sorted { a, b in
-                let (countA, countB) = (a.group.newest.terms.nonzeroBitCount, b.group.newest.terms.nonzeroBitCount)
-                if countA != countB { return countA > countB }
-                if a.score != b.score { return a.score > b.score }
-                return a.group.newest.precedes(b.group.newest)
-            }.prefix(request.limit))
+        return ranked.sorted { a, b in
+            let (countA, countB) = (a.group.newest.terms.nonzeroBitCount, b.group.newest.terms.nonzeroBitCount)
+            if countA != countB { return countA > countB }
+            if a.score != b.score { return a.score > b.score }
+            return a.group.newest.precedes(b.group.newest)
+        }
     }
 
     /// 回到檔案把那一行讀出來。掃描時不留文字，所以記憶體不隨命中數成長。
@@ -281,9 +305,7 @@ final class SegmentScan: @unchecked Sendable {
         for (start, line) in lines.sorted(by: { $0.key < $1.key }) {
             matchingLines += 1
             for bit in linesPerTerm.indices where line.terms & (1 << bit) != 0 { linesPerTerm[bit] += 1 }
-            guard floor.allows(matchCount: line.terms.nonzeroBitCount) else { continue }
-            let terms = searchableTerms(bytes + start, length: line.end - start, among: line.terms)
-            guard terms != 0, floor.allows(matchCount: terms.nonzeroBitCount) else { continue }
+            guard needsParsing(bytes + start, length: line.end - start, terms: line.terms) else { continue }
             parsedLines += 1
             autoreleasepool {
                 consider(
@@ -293,17 +315,19 @@ final class SegmentScan: @unchecked Sendable {
         }
     }
 
-    /// `terms` 裡可能在對話文字中的那些。看不懂這一行的結構時原樣退回，由解析決定。
-    private func searchableTerms(_ bytes: UnsafePointer<UInt8>, length: Int, among terms: UInt8) -> UInt8 {
-        guard let spans = SearchableSpans.find(in: bytes, length: length) else { return terms }
-        var found: UInt8 = 0
+    /// 詞在對話文字裡，而且這一行還可能進榜。
+    ///
+    /// 看不懂結構的行、缺指標欄位的紀錄不管進不進得了榜都要解析：它們要數出來，而那個數字不能隨 `limit` 改變。
+    private func needsParsing(_ bytes: UnsafePointer<UInt8>, length: Int, terms: UInt8) -> Bool {
+        guard let found = SearchableSpans.find(in: bytes, length: length) else { return true }
+        var count = 0
         for (bit, term) in query.terms.enumerated() where terms & (1 << bit) != 0 {
-            let isThere = spans.contains { span in
+            let isThere = found.spans.contains { span in
                 term.rawNeedles.contains { $0.firstOccurrence(in: bytes, from: span.lowerBound, to: span.upperBound) != nil }
             }
-            if isThere { found |= 1 << bit }
+            if isThere { count += 1 }
         }
-        return found
+        return count > 0 && (!found.hasPointer || floor.allows(matchCount: count))
     }
 
     private func consider(
@@ -320,7 +344,7 @@ final class SegmentScan: @unchecked Sendable {
             guard !excludedSessions.contains(turn.sessionID) else { return }
             let terms = matchedTerms(in: turn.pieces)
             guard terms != 0 else { return }
-            let digest = TextDigest(of: turn.text)
+            let digest = TextDigest(of: turn.isWhole ? turn.text : "\(file.project)/\(turn.uuid)")
             floor.note(digest, matchCount: terms.nonzeroBitCount)
             selection.add(
                 MatchedTurn(
