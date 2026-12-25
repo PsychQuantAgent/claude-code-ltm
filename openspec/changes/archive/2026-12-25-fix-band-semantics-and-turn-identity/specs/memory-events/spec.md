@@ -36,21 +36,6 @@ The criterion for every component of the tuple is the same and is stated as a pr
 - **WHEN** an anchor is dereferenced and the normalized text at the addressed location hashes to a value other than the stored hash
 - **THEN** the dereference returns an orphaned result naming the mismatch, and does not return the text found at that location
 
-## ADDED Requirements
-
-### Requirement: Anchors recorded under a superseded source-fingerprint form are refused, not reinterpreted
-
-When the canonical store contains anchors whose source fingerprint was produced by a superseded rule, reading SHALL refuse them rather than attempt to reinterpret them against the current rule. Refusal SHALL name the affected records.
-
-Reinterpretation is forbidden because a fingerprint carries no marker of which rule produced it: silently matching an old value against a new rule either resolves to the wrong turn or reports an orphan, and neither outcome is distinguishable from correct behavior by the reader.
-
-#### Scenario: A store written under the previous rule is refused
-
-- **WHEN** the event store contains records whose source fingerprint is a session identifier rather than a project fingerprint
-- **THEN** reading refuses those records and names them, and does not resolve them against the current rule
-
-## MODIFIED Requirements
-
 ### Requirement: The event store is append-only
 
 The event store SHALL expose append and range-read operations. It SHALL NOT expose an operation that updates or deletes an individual event. An append that cannot be persisted SHALL surface the failure to the caller rather than being dropped.
@@ -64,6 +49,11 @@ This exception exists because the refusal it repairs is otherwise terminal. The 
 - **WHEN** an append cannot be persisted
 - **THEN** the caller receives an error rather than a silent success
 
+#### Scenario: Range read returns events in recorded order
+
+- **WHEN** five events are appended and then read back over a range covering all of them
+- **THEN** the returned sequence preserves the order in which the events were appended
+
 #### Scenario: Unreadable records can be dropped, chosen records cannot
 
 - **WHEN** the store contains one record that fails canonical decoding and one whose anchor uses a superseded rule, alongside readable records
@@ -74,3 +64,16 @@ This exception exists because the refusal it repairs is otherwise terminal. The 
 - **GIVEN** another writer holds the store's exclusive lock
 - **WHEN** the removal operation runs
 - **THEN** it waits for that lock rather than proceeding, and the file it writes back has the same inode it read
+
+## ADDED Requirements
+
+### Requirement: Anchors recorded under a superseded source-fingerprint form are refused, not reinterpreted
+
+When the canonical store contains anchors whose source fingerprint was produced by a superseded rule, reading SHALL refuse them rather than attempt to reinterpret them against the current rule. Refusal SHALL name the affected records.
+
+Reinterpretation is forbidden because a fingerprint carries no marker of which rule produced it: silently matching an old value against a new rule either resolves to the wrong turn or reports an orphan, and neither outcome is distinguishable from correct behavior by the reader.
+
+#### Scenario: A store written under the previous rule is refused
+
+- **WHEN** the event store contains records whose source fingerprint is a session identifier rather than a project fingerprint
+- **THEN** reading refuses those records and names them, and does not resolve them against the current rule
