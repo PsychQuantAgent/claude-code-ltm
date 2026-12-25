@@ -48,12 +48,23 @@ When both strategies would place the same anchor at the same rank within an attr
 ---
 ### Requirement: Presentation records carry a query class label and no query text
 
-A presentation record SHALL carry an opaque random presentation identifier, a query class label drawn from a closed set, the pair of strategy identifiers being compared, the generation identifier of the index build, the per-anchor attribution, and the interleaving's starting side. Interactions SHALL reference that presentation identifier so that scoring resolves credit exactly rather than by inference. The query class label SHALL be computed from the query at presentation time and the query text SHALL NOT be persisted. The closed set SHALL be: `cjk-2char`, `cjk-3char`, `cjk-4plus`, `latin-alnum`, `mixed`.
+A presentation record SHALL carry an opaque random presentation identifier, a query class label drawn from a closed set, the pair of strategy identifiers being compared, the generation identifier, the per-anchor attribution, and the interleaving's starting side. The generation identifier SHALL name the version of the retrieval rule (turn extraction, band and base score) that produced the candidates; it SHALL change when that rule changes and SHALL NOT depend on the time of the query. Interactions SHALL reference that presentation identifier so that scoring resolves credit exactly rather than by inference. The query class label SHALL be computed from the query at presentation time and the query text SHALL NOT be persisted. The closed set SHALL be: `cjk-2char`, `cjk-3char`, `cjk-4plus`, `latin-alnum`, `mixed`.
 
 #### Scenario: Serialized presentation records contain no query text
 
 - **WHEN** a store of presentation records is serialized in full
 - **THEN** the serialized output contains none of the fixture query strings
+
+#### Scenario: The generation does not depend on the time of the query
+
+- **WHEN** two comparisons run at different times under the same retrieval rule
+- **THEN** their records carry the same generation identifier
+
+##### Example: Two comparisons a day apart
+
+- **GIVEN** a comparison run with the clock at day 1 and another at day 2
+- **WHEN** their records are read back
+- **THEN** both carry the generation `direct-search-1`
 
 #### Scenario: The starting side is recorded
 
@@ -150,6 +161,7 @@ The report SHALL carry the count of each legitimate skip so that the size of the
 
 The interleaving harness hands **one** projection object to both arms, because a comparison whose two sides saw different statistics measures the statistics rather than the strategies. When the two members disagree about spreading activation, that single object cannot satisfy both: whichever way it is built, one side sees a signal this specification does not authorise it to see. There is no correct value to choose, so the pair is refused rather than silently resolved in one side's favour. This refusal is reachable from the shipped command line and was implemented before it was written down here (#36).
 
+---
 ### Requirement: The command line compares one fixed pair, and the consequence is recorded
 
 The shipped command line SHALL compare `archival` against `human-like` and SHALL NOT accept a caller-supplied pair. This is a deliberate narrowing, and the cost of it belongs in this specification rather than in a source comment: **`conservative` cannot be compared from the command line at all.**
@@ -162,6 +174,7 @@ The shipped command line SHALL compare `archival` against `human-like` and SHALL
 
 Making the pair selectable is not merely adding a flag. Of the three shipped strategies, `conservative` × `human-like` is refused by the preceding requirement, so a selectable pair would expose users to a refusal they have no way to predict — the compatibility rule would have to be surfaced first. That is a separate interface question. What this requirement fixes is that the narrowing is **recorded with its consequence**, so a reader does not mistake the missing flag for an oversight.
 
+---
 ### Requirement: Unblinding is prevented by discipline, not by mechanism, and this is stated
 
 The command line prints a presentation identifier alongside comparison results, and the per-position attribution for that identifier is stored in a file under the same home directory. A reader who wants to know which side produced which position can therefore find out with one grep. This specification SHALL NOT claim that the comparison is blind.
@@ -260,19 +273,6 @@ A retrieval result against a known expected anchor SHALL be scored in two stages
 - **GIVEN** an empty retrieved list and any expected anchor
 - **WHEN** the result is scored
 - **THEN** the outcome is not recalled
-
----
-### Requirement: Retrieval quality is reported per channel as well as fused
-
-Given a query with an expected anchor, the two-stage recall-then-ranking outcome SHALL be computed separately for the lexical-only retrieved list, the vector-only retrieved list, and the fused retrieved list, using the same scoring function for all three. A report presenting a fused-channel outcome SHALL also present the lexical-only and vector-only outcomes for the same query.
-
-This second sentence is **conditional, and no shipped report type presents a fused-channel outcome yet** — `ComparisonReport` carries interleaving preference scores, not recall/ranking outcomes, because those need the `(query, expected turn)` ground-truth set that this capability explicitly does not build (see "Negative cases are not collected" and the honesty boundary in `CLAUDE.md`). So the requirement is satisfied vacuously today. It is stated here rather than deferred because the shape it constrains — three tracks scored by one function, never three pipelines — is a decision already made, and a reader who finds no per-channel field in `ComparisonReport` should be able to tell that from this specification rather than infer it (#16 verify).
-
-#### Scenario: Single-channel degradation is visible in the per-channel breakdown
-
-- **GIVEN** a query where the lexical channel fails to recall the expected anchor but the vector channel and the fused channel both recall it
-- **WHEN** the three-channel breakdown is reported
-- **THEN** the report shows lexical as not recalled while vector and fused are both recalled, rather than only a fused-channel figure
 
 ---
 ### Requirement: Reported comparisons correct for starting-side imbalance
@@ -386,69 +386,3 @@ code:
 -->
 
 ---
-### Requirement: Retrieval quality is evaluated against extracted known items
-
-Scoring retrieval quality requires pairs of a query and the turn that query should retrieve. This capability SHALL obtain such pairs by extraction: sample a chunk from the corpus, derive a query from its text, and treat that chunk as the gold answer for the derived query.
-
-Neither the derived queries nor the gold pointers SHALL be written to any durable surface. They SHALL exist only for the duration of the evaluation. What is committed is the generator and the aggregate results, never the pairs — this is what allows the evaluation to be re-runnable without a stored dataset, and it is required by the policy that query text is never retained.
-
-Each pair SHALL be scored against the lexical-only, vector-only, and fused retrieved lists using the same two-stage function, producing the per-channel breakdown this capability already requires. A sample from which no usable query can be derived SHALL be skipped and counted, and the count SHALL appear in the output; a silent skip would let the effective sample size differ from the requested one without the reader knowing.
-
-**This evaluation measures retrieval, not strategies.** A record produced by it SHALL state that, because the surrounding context is strategy comparison and a reader may otherwise take retrieval numbers as evidence about strategies. It SHALL also state that the queries are extracted from the chunks they retrieve and therefore do not represent real queries, and that the population inherits this capability's exclusion of retrieval failures invisible to the event log.
-
-#### Scenario: All three channels are scored for every pair
-
-- **GIVEN** a corpus and a requested sample size
-- **WHEN** the known-item evaluation runs
-- **THEN** every sampled pair yields a two-stage outcome for each of the lexical-only, vector-only, and fused channels
-
-##### Example: A per-channel breakdown for one query
-
-A two-character query whose gold chunk is retrieved at different depths by different channels:
-
-| Channel | Outcome |
-|---|---|
-| lexical-only | not recalled — the gold chunk is absent from the first twenty results |
-| vector-only | recalled, with a ranking score reflecting third place |
-| fused | recalled, with the maximum ranking score, the gold chunk having been placed first |
-
-A row like this turns a claim about one channel going dark for short queries into something a reader can read off the report rather than infer.
-
-#### Scenario: The same seed reproduces the same aggregates
-
-- **GIVEN** a fixed corpus, sample size, and seed
-- **WHEN** the evaluation is run twice
-- **THEN** both runs report the same aggregates
-
-#### Scenario: Undeliverable samples are counted, not hidden
-
-- **GIVEN** a corpus containing chunks from which no usable query can be derived
-- **WHEN** the evaluation runs
-- **THEN** those samples are skipped and the number skipped appears in the output
-
-#### Scenario: No query text or gold pointer is persisted
-
-- **WHEN** the evaluation completes
-- **THEN** neither the printed output nor any file it wrote contains a derived query, a gold pointer, or chunk text
-
-<!-- @trace
-source: wire-evaluation-machinery
-updated: 2026-08-23
-code:
-  - docs/measurements/2026-08-23-known-item-retrieval.md
-  - Sources/LTMIndex/RetrievalEngine.swift
-  - Tests/LTMServiceTests/CLICommandTests.swift
-  - scripts/measure-retrieval/main.swift
-  - Sources/LTMEval/PresentationRecordStore.swift
-  - CLAUDE.md
-  - Sources/LTMEval/KnownItemHarness.swift
-  - CHANGELOG.md
-  - Package.swift
-  - Sources/LTMMemory/CanonicalStore.swift
-  - Sources/LTMMemory/EventStore.swift
-  - Sources/ltm/Commands.swift
-  - Sources/LTMService/StrategyRegistry.swift
-  - Tests/LTMServiceTests/ComparisonModeTests.swift
-  - Tests/LTMEvalTests/KnownItemHarnessTests.swift
-  - Sources/LTMService/LTMService.swift
--->
