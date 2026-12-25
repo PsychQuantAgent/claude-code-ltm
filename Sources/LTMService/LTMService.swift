@@ -252,10 +252,12 @@ public struct LTMService {
         }
         let anchor = presented[rank - 1]
         // policy 用**紀錄自己的歸屬**，不是呼叫端說的。null comparison 沒有歸屬，那時用保留值。
+        // `pinned` 必須帶 note reference（`Event.init`）；這裡生成隨機的，mark 不收 note 內容。
         try eventStore.append(
             Event(
                 kind: kind, anchor: anchor, timestamp: now, generation: record.generation,
-                policy: record.credit(for: anchor) ?? .interleaved, noteRef: nil, presentation: presentation))
+                policy: record.credit(for: anchor) ?? .interleaved, noteRef: kind == .pinned ? .random() : nil,
+                presentation: presentation))
         return anchor
     }
 }

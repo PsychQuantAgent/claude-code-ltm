@@ -339,3 +339,21 @@ func aComparisonWithNoCandidatesRecordsNothing() throws {
         !FileManager.default.fileExists(atPath: workspace.recordsURL.path),
         "沒有東西被呈現，就不該有呈現紀錄——那種列會用『沒有起始邊』稀釋 startingSides 的分母")
 }
+
+@Test("ltm mark --pinned 寫入一則帶 note reference 的 pinned 事件，兩次的 reference 不同")
+func markPinnedWritesEventWithNoteReference() throws {
+    let workspace = try ServiceWorkspace()
+    try workspace.write(["記憶內容", "檢索內容"])
+    let service = try workspace.comparisonService()
+    let record = try service.compare(workspace).record
+
+    let anchor = try service.mark(presentation: record.id, rank: 1, kind: .pinned)
+    try service.mark(presentation: record.id, rank: 1, kind: .pinned)
+    #expect(anchor == record.presented[0])
+
+    // 從檔案讀回來：落地的那兩筆要帶 reference，而且不是由內容算出來的。
+    let pinned = try FileEventStore(url: workspace.eventsURL).allEvents().filter { $0.kind == .pinned }
+    #expect(pinned.map(\.anchor) == [anchor, anchor])
+    #expect(pinned.map(\.presentation) == [record.id, record.id])
+    #expect(Set(pinned.compactMap(\.noteRef)).count == 2)
+}
