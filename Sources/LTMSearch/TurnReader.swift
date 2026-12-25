@@ -51,7 +51,7 @@ enum TurnReader {
         guard !isToolResultOnly(content) else { return .nothingToSearch }
         let text = addressedText(of: content)
         // `Anchor` 對空的 span 與正規化後是空的文字會 trap，所以在這裡先擋。
-        guard !text.isEmpty, !Anchor.normalize(text).isEmpty else { return .nothingToSearch }
+        guard !isBlank(text) else { return .nothingToSearch }
 
         guard let uuid = object["uuid"] as? String, let sessionID = object["sessionId"] as? String,
             let rawTimestamp = object["timestamp"] as? String, let timestamp = parseTimestamp(rawTimestamp),
@@ -137,6 +137,9 @@ enum TurnReader {
         return parts.joined(separator: " ") + "⟩"
     }
 
+    /// 與「`Anchor.normalize` 之後是空的」同義，但看到第一個不是空白的字就停。
+    static func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
+
     /// 除了 tool_result 沒有別的文字。Claude Code 把每個工具結果寫成獨立的 user 紀錄，那些不是誰說的話（#67）。
     static func isToolResultOnly(_ content: Any?) -> Bool {
         guard let blocks = content as? [[String: Any]] else { return false }
@@ -146,7 +149,7 @@ enum TurnReader {
             case "tool_result": sawResult = true
             case "tool_use": return false
             case "text":
-                if let text = block["text"] as? String, !Anchor.normalize(text).isEmpty { return false }
+                if let text = block["text"] as? String, !isBlank(text) { return false }
             default: continue
             }
         }

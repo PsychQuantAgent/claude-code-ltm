@@ -8,15 +8,56 @@ struct LineLocation: Sendable, Equatable {
     let length: Int
 }
 
-/// 正規化文字的指紋。文字相同的 turn 只佔一個名額（#77）。
+/// 文字的指紋，不計空白的差異。文字相同的 turn 只佔一個名額（#77）。
 struct TextDigest: Sendable, Hashable {
     private let high: UInt64
     private let low: UInt64
 
     init(of text: String) {
-        let digest = SHA256.hash(data: Data(text.utf8))
+        let digest = SHA256.hash(data: Self.collapsingWhitespace(in: text))
         (high, low) = digest.withUnsafeBytes {
             ($0.loadUnaligned(fromByteOffset: 0, as: UInt64.self), $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self))
+        }
+    }
+
+    /// 連續的空白收成一個空格，頭尾的拿掉。
+    ///
+    /// 直接看 UTF-8 位元組，不用 `Anchor.normalize`：每一則命中的 turn 都要算一次，而後者逐字查 Unicode 屬性。
+    /// 差別只有它不做 NFC，所以同一句話的兩種合成寫法會被當成不同的文字，各佔一個名額。
+    static func collapsingWhitespace(in text: String) -> [UInt8] {
+        var text = text
+        return text.withUTF8 { bytes in
+            var out: [UInt8] = []
+            out.reserveCapacity(bytes.count)
+            var i = 0
+            while i < bytes.count {
+                let length = whitespaceLength(bytes, i)
+                if length > 0 {
+                    if let last = out.last, last != 0x20 { out.append(0x20) }
+                    i += length
+                } else {
+                    out.append(bytes[i])
+                    i += 1
+                }
+            }
+            if out.last == 0x20 { out.removeLast() }
+            return out
+        }
+    }
+
+    /// 在 `i` 開始的空白字元佔幾個位元組；不是空白就是 0。Unicode 的 White_Space 是固定的 25 個碼位。
+    private static func whitespaceLength(_ bytes: UnsafeBufferPointer<UInt8>, _ i: Int) -> Int {
+        let first = bytes[i]
+        if first < 0x80 { return first == 0x20 || (0x09...0x0D).contains(first) ? 1 : 0 }
+        guard first == 0xC2 || (0xE1...0xE3).contains(first), i + 1 < bytes.count else { return 0 }
+        let second = bytes[i + 1]
+        if first == 0xC2 { return second == 0x85 || second == 0xA0 ? 2 : 0 }
+        guard i + 2 < bytes.count else { return 0 }
+        switch (first, second, bytes[i + 2]) {
+        case (0xE1, 0x9A, 0x80), (0xE2, 0x80, 0x80...0x8A), (0xE2, 0x80, 0xA8), (0xE2, 0x80, 0xA9), (0xE2, 0x80, 0xAF),
+            (0xE2, 0x81, 0x9F), (0xE3, 0x80, 0x80):
+            return 3
+        default: return 0
         }
     }
 }

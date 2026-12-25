@@ -87,6 +87,8 @@ public struct CoverageReport: Sendable, Equatable {
 public struct SearchOutcome: Sendable, Equatable {
     public let turns: [ScoredTurn]
     public let coverage: CoverageReport
+    /// 完整解析了幾行。搜尋的時間主要花在這裡，量測要看得到它。
+    public let parsedLines: Int
 }
 
 /// 直接在對話檔裡搜尋。
@@ -174,7 +176,7 @@ public struct TranscriptSearch: Sendable {
         }
         return SearchOutcome(
             turns: rank(total, request: request).compactMap { load($0, from: targets, query: request.query) },
-            coverage: coverage)
+            coverage: coverage, parsedLines: total.parsedLines)
     }
 
     private struct Ranked {
@@ -231,6 +233,7 @@ final class SegmentScan: @unchecked Sendable {
     private(set) var matchingLines = 0
     private(set) var damagedLines = 0
     private(set) var unusableRecords = 0
+    private(set) var parsedLines = 0
 
     init(request: SearchRequest, floor: MatchFloor) {
         query = request.query
@@ -246,6 +249,7 @@ final class SegmentScan: @unchecked Sendable {
         matchingLines += other.matchingLines
         damagedLines += other.damagedLines
         unusableRecords += other.unusableRecords
+        parsedLines += other.parsedLines
     }
 
     func run(
@@ -278,12 +282,28 @@ final class SegmentScan: @unchecked Sendable {
             matchingLines += 1
             for bit in linesPerTerm.indices where line.terms & (1 << bit) != 0 { linesPerTerm[bit] += 1 }
             guard floor.allows(matchCount: line.terms.nonzeroBitCount) else { continue }
+            let terms = searchableTerms(bytes + start, length: line.end - start, among: line.terms)
+            guard terms != 0, floor.allows(matchCount: terms.nonzeroBitCount) else { continue }
+            parsedLines += 1
             autoreleasepool {
                 consider(
                     bytes + start, length: line.end - start, isTerminated: isTerminated, file: file,
                     location: LineLocation(file: index, offset: offset + start, length: line.end - start))
             }
         }
+    }
+
+    /// `terms` 裡可能在對話文字中的那些。看不懂這一行的結構時原樣退回，由解析決定。
+    private func searchableTerms(_ bytes: UnsafePointer<UInt8>, length: Int, among terms: UInt8) -> UInt8 {
+        guard let spans = SearchableSpans.find(in: bytes, length: length) else { return terms }
+        var found: UInt8 = 0
+        for (bit, term) in query.terms.enumerated() where terms & (1 << bit) != 0 {
+            let isThere = spans.contains { span in
+                term.rawNeedles.contains { $0.firstOccurrence(in: bytes, from: span.lowerBound, to: span.upperBound) != nil }
+            }
+            if isThere { found |= 1 << bit }
+        }
+        return found
     }
 
     private func consider(
@@ -300,7 +320,7 @@ final class SegmentScan: @unchecked Sendable {
             guard !excludedSessions.contains(turn.sessionID) else { return }
             let terms = matchedTerms(in: turn.pieces)
             guard terms != 0 else { return }
-            let digest = TextDigest(of: Anchor.normalize(turn.text))
+            let digest = TextDigest(of: turn.text)
             floor.note(digest, matchCount: terms.nonzeroBitCount)
             selection.add(
                 MatchedTurn(

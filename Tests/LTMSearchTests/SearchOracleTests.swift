@@ -125,3 +125,19 @@ func floorRisesOnlyWhenTheListIsFull() {
     floor.note(TextDigest(of: "b"), matchCount: 2)
     #expect(!floor.allows(matchCount: 1) && floor.allows(matchCount: 2))
 }
+
+@Test("重複文字的指紋：空白怎麼寫都一樣，其他字差一個就不同；空白的定義與 Anchor.normalize 相同")
+func digestIgnoresWhitespaceOnly() {
+    var random = SeededGenerator(seed: 77)
+    let spaces = ["\u{9}", "\n", "\r\n", " ", "\u{85}", "\u{A0}", "\u{1680}", "\u{2000}", "\u{200A}", "\u{2028}", "\u{2029}", "\u{202F}", "\u{205F}", "\u{3000}"]
+    // 長得像空白、或位元組跟空白只差一點，但不是空白。
+    let words = ["鎖", "a", "。", "、", "\u{200B}", "\u{2010}", "é", "\u{303F}", "\u{AA}", "🙂", "\u{2060}"]
+    for _ in 0..<2_000 {
+        let text = (0..<Int.random(in: 0...6, using: &random)).map { _ in
+            Bool.random(using: &random) ? spaces.randomElement(using: &random)! : words.randomElement(using: &random)!
+        }.joined()
+        #expect(String(decoding: TextDigest.collapsingWhitespace(in: text), as: UTF8.self) == Anchor.normalize(text), "\(text.unicodeScalars.map(\.value))")
+        #expect(TurnReader.isBlank(text) == Anchor.normalize(text).isEmpty)
+    }
+    #expect(TextDigest(of: " a\n b ") == TextDigest(of: "a b") && TextDigest(of: "a b") != TextDigest(of: "ab"))
+}

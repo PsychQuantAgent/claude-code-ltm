@@ -9,7 +9,7 @@ import LTMSearch
 // 用法：measure-search <project 名|--all> [--subagents] [--max-seconds N] [--runs N] < 查詢檔
 //       measure-search --escapes          數語料裡把中文寫成 \uXXXX 的行（直接搜尋找不到那種寫法）
 //
-// 每一列：第幾個查詢、詞數、第幾次、牆鐘秒數、CPU 秒數、搜了幾個檔與多少 GB、命中幾筆、剩幾個檔、記憶體。
+// 每一列：第幾個查詢、詞數、第幾次、牆鐘秒數、CPU 秒數、搜了幾個檔與多少 GB、解析了幾行、命中幾筆、剩幾個檔、記憶體。
 // 記憶體是整個行程到那時為止的 physical footprint 峰值，所以只會變大；要單看一種情形就分開跑。
 
 func fail(_ message: String) -> Never {
@@ -79,7 +79,7 @@ for (number, query) in queries.enumerated() {
             String(format: "牆鐘 %.2f s　CPU %.2f s", wall, cpuSeconds() - cpu),
             "檔 \(outcome.coverage.searched.files)",
             String(format: "%.2f GB", Double(outcome.coverage.searched.bytes) / 1e9),
-            "命中 \(outcome.turns.count)", "剩 \(outcome.coverage.cut?.remaining.files ?? 0) 檔",
+            "解析 \(outcome.parsedLines) 行", "命中 \(outcome.turns.count)", "剩 \(outcome.coverage.cut?.remaining.files ?? 0) 檔",
             String(format: "峰值 %.0f MB", peakFootprintMB()), separator: "　")
     }
 }

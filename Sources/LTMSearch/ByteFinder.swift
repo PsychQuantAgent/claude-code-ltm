@@ -69,9 +69,10 @@ struct ByteNeedle: Sendable, Equatable {
             let nearest = pointwiseMin(
                 pointwiseMin(lane(i), lane(i + 16)), pointwiseMin(lane(i + 32), lane(i + 48)))
             if nearest.min() == 0 {
-                for start in i..<(i + 64)
-                where (base[start + p] | mask[p]) == low[p] && matches(at: start) {
-                    return start
+                for quarter in stride(from: i, to: i + 64, by: 16) {
+                    let candidates = lane(quarter)
+                    guard candidates.min() == 0 else { continue }
+                    for k in 0..<16 where candidates[k] == 0 && matches(at: quarter + k) { return quarter + k }
                 }
             }
             i += 64
