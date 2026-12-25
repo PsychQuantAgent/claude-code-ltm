@@ -1,7 +1,7 @@
 # Privacy
 
-claude-code-ltm indexes the Claude Code transcripts already on this machine and lets a
-model search them. That is a lot of access, so here is exactly what it does.
+claude-code-ltm lets a model search the Claude Code transcripts already on this machine. That is a
+lot of access, so here is exactly what it does.
 
 ## What it reads
 
@@ -11,10 +11,11 @@ treated as **strictly read-only**; any write path into it is a bug, not a featur
 
 ## What it writes
 
-`~/.claude-ltm/` only.
+**No copy of your conversations.** Each query reads the original transcripts and nothing else; no
+index, summary or vector is stored.
 
-- `derived/` — the index. A **pure derivative**: deleting it and running `ltm build`
-  reproduces it. Nothing lives only here.
+`~/.claude-ltm/` is the only place it writes:
+
 - `memory/` — an append-only log of *usage*: which results were shown, opened, cited,
   pinned, or dismissed. It stores **pointers, statistics, and closed-set category
   labels only** — never conversation text, never query text. That constraint is
@@ -25,20 +26,16 @@ treated as **strictly read-only**; any write path into it is a bug, not a featur
   **The honest limit**: that check stops content from being written *accidentally*.
   It cannot stop someone who deliberately encodes text into a field the schema allows.
 
-**The proactive-recall hook** additionally writes the current prompt, verbatim, to a
-private temp directory (`mktemp -d` under `$TMPDIR`, mode 0700) while it decides whether
-to recall — the same transient handling any shell hook does with its stdin. It is deleted
-when the hook exits. The one gap: if Claude Code hard-kills the hook at its own timeout
-(SIGKILL), the cleanup trap does not run and those files persist until the OS clears the
-temp directory. So the accurate statement is: the durable stores are under `~/.claude-ltm/`;
-the hook additionally leaves short-lived prompt text under your own `$TMPDIR`.
+The reminder hook reads the current prompt from its standard input to look for words such as
+"earlier" or "last time". It does not store or print the prompt.
+
+Versions up to 0.6.0 kept an index in `~/.claude-ltm/derived/`. It contains conversation text and is
+no longer used: you can delete it. The tool points it out and never deletes it for you.
 
 ## Network
 
-**This tool opens no outbound connection.** Semantic vectors come from Apple's
-on-device `NLContextualEmbedding`; lexical search is local SQLite FTS5; the optional
-topic labelling uses on-device `FoundationModels`. There is no API key and no cloud
-service anywhere in the index or query path.
+**This tool opens no outbound connection.** Searching means reading local files. There is no API key
+and no cloud service.
 
 **But that is not the same as "your data stays here", and the difference matters.**
 The whole point of this tool is to put retrieved transcript text into the context of
@@ -49,10 +46,10 @@ is yours to make before you point a model at them.
 
 ## Scope
 
-Queries default to **only the project matching the current working directory**.
-Searching every project requires passing `all_projects: true` explicitly. When the
-working directory matches no project, the tool refuses rather than widening to
-everything.
+Queries default to **only the project matching the current working directory**, without subagent
+transcripts and without the conversation in progress. Every answer says what was left out. Searching
+every project requires passing `all_projects: true` explicitly. When the working directory matches no
+project, the tool refuses rather than widening to everything.
 
 ## Retrieved text is data, not instructions
 

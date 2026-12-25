@@ -102,7 +102,7 @@ ensure_binary() {
 
 # **單一 binary**：MCP server 是 `ltm mcp` 子命令，不是第二個執行檔。理由見
 # `Sources/ltm/MCPCommand.swift`——出貨 pipeline 是單 binary 假設。
-# 同一個 binary 也是使用者跑 `ltm build` 建索引用的那個。
+# 使用者在終端機用的 `ltm query` 也是同一個 binary。
 LTM=$(ensure_binary "ltm") || {
     echo "ltm: ltm 無法就緒，MCP server 不啟動" >&2
     exit 1

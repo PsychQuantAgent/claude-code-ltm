@@ -1,10 +1,39 @@
 # Changelog
 
-本檔記錄非衍生性、對讀者有意義的變更（doc comment、API、架構）。純衍生物（索引、測試覆蓋率報告）不記。
+本檔記錄非衍生性、對讀者有意義的變更（doc comment、API、架構）。純衍生物（測試覆蓋率報告這類）不記。
 
 ## Unreleased
 
-（無）
+### 破壞性變更（#91）
+
+查詢改成當下直接讀原始對話檔。沒有索引、不另外存複本，裝好就能查；三條原則在
+`.claude/rules/read-originals-directly.md`。
+
+- **`ltm build` 拿掉了**。跑它會印一句說明，結束碼 2。`~/.claude-ltm/derived/` 不再使用，裡面有對話文字，可以刪除；
+  `ltm` 會提醒，不會自己刪。`~/.claude-ltm/memory/` 不受影響。
+- **沒有語意檢索了**。每個詞逐字比對（英文不分大小寫，中文繁簡都找），最多 8 個詞；換了說法的內容要換詞再查。
+- **`ltm_query` 的預設範圍變小**：目前專案，不含 subagent 的對話，也不含目前這段對話。要加進來用新參數
+  `include_subagents`、`include_current_session`，或原有的 `all_projects`。每次回應都寫明搜了哪裡、哪裡沒搜。
+  參數打錯（型別不對、名稱不認得）現在是錯誤，不再安靜地用預設值。
+- **排序換了**：先看命中幾個詞，再看詞有多少見，最後看時間。`--json` 的 `channels` 欄位沒有了，`band` 改成「少了幾個詞」。
+- **CLI 旗標**：`ltm query` 拿掉 `--format recall` 與 `--max-refresh-seconds`，新增 `--include-subagents` 與 `--max-seconds`。
+- **環境變數**：`LTM_MCP_REFRESH_SECONDS`、`LTM_BUILD_BATCH_CHUNKS`、`LTM_BUILD_MEMORY_BUDGET_MB` 沒有作用了；新增
+  `LTM_MCP_SEARCH_SECONDS`（一次最多搜幾秒，預設 20）。
+- **recall hook 只提醒，不查詢**：`ltm-recall-gate.sh` 換成 `ltm-recall-reminder.sh`，使用者的話提到過去時印一行，要不要查由
+  模型決定。`LTM_RECALL_MODE=always`、`LTM_RECALL_GUARD_SECONDS`、`LTM_BIN` 沒有作用了；換過整份線索表的，
+  線索不要用 `^` 或 `$`。
+- **只有要用到使用歷史時才讀鑰匙圈**：一般查詢、MCP server 與 hook 都不會跳密碼視窗。
+
+### Fixed
+
+- 路徑含底線、點、空白、中文，或超過 200 個字元的專案，先前在自己的目錄裡查會說找不到 project（#91）。
+- `ltm_query` 自己的呼叫不再被搜到，查詢不會先找到上一次的查詢（#62）。
+- client 取消一次 `ltm_query` 時，搜尋會停下來；先前會跑到結束（#91）。
+
+### Removed
+
+- 模組 `LTMIndex`、executable `measure-retrieval` 與 `gate-harness`、`scripts/measure-build-memory.sh`、`scripts/probes/`。
+  舊的量測紀錄保留，它們量的是索引版。
 
 ## [0.6.0] - 2026-10-14
 

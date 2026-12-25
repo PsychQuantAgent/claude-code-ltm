@@ -6,7 +6,7 @@
 **2026-12-25（#91）起沒有索引了**，查詢當下直接讀原始對話檔。本檔與更早的紀錄裡「進索引／被索引」的意思是「之後的查詢
 搜得到」；規則不變，因為判準一直是「字串會不會落進搜得到的欄位」。那之前的檢索與耗時數字量的是索引版，不能拿來和現在的
 比，也不能用來宣稱現在的表現；直接搜尋的紀錄是 `2026-12-25-direct-transcript-search.md`。只服務索引的量測工具（`measure-retrieval`、
-`gate-harness`、`measure-build-memory.sh`、`probes/gate-*`）隨索引移除，要重跑舊紀錄就 checkout 該紀錄寫的 commit。
+`gate-harness`、`measure-build-memory.sh`、`probes/gate-*`）隨索引移除；`rrf-tie-*` 與 `measure-rrf-ties.swift` 還在，但只對索引版有意義。要重跑舊紀錄就 checkout 該紀錄寫的 commit。
 
 ## 基準查詢使用規則（#63）
 

@@ -33,8 +33,9 @@ Changes can be parked（暫存）— temporarily moved out of `openspec/changes/
 
 ## 這是什麼
 
-claude-code-ltm＝Claude Code 的長期記憶。在既有的 `~/.claude/projects/**/*.jsonl`
-（immutable、帶時間戳的對話逐字記錄）之上建可拋棄的索引與**可插拔的記憶策略**。
+claude-code-ltm＝Claude Code 的長期記憶。查詢當下直接讀既有的 `~/.claude/projects/**/*.jsonl`
+（immutable、帶時間戳的對話逐字記錄），不建索引、不另外存複本，再套上**可插拔的記憶策略**
+排序。三條原則在 [`.claude/rules/read-originals-directly.md`](.claude/rules/read-originals-directly.md)。
 
 定位見 [README.md](README.md)；量測基線見 [docs/measurements/](docs/measurements/)；
 記憶策略的比較框架見 [docs/memory-systems/](docs/memory-systems/)。
@@ -73,13 +74,14 @@ claude-code-ltm＝Claude Code 的長期記憶。在既有的 `~/.claude/projects
 
 1. **`~/.claude/projects/` 唯讀。** 不擁有 source of truth。出現任何寫入路徑就是 bug，
    不是特性。測試也不准寫進去——要 fixture 就自己造。
-2. **索引是純衍生物。** `rm -rf ~/.claude-ltm/derived && ltm build` 必須等價。
-   任何只活在索引裡、重建後會消失的東西都違規。
+2. **不另外存複本。** 對話內容只在原始檔裡，查詢當下才讀；原文、摘要、向量都不寫進別的檔案或資料庫。
+   檢查方式：刪掉 `~/.claude-ltm/` 底下 `memory/` 以外的所有東西再查一次，結果要相同；查詢前後
+   `memory/` 以外不多出任何檔案。
 3. **回傳一律附指標。** 每個命中帶 `(project, sessions, uuid, timestamp)`，其中
    `sessions` 是**集合**——持有這則 turn 的每一個來源檔各一個 session id。
    **檢索負責導航，不負責當答案。**
 
-   session 分量是集合而不是單值（#25，layout 5）：resume 讓一則 turn 常態性地
+   session 分量是集合而不是單值（#25）：resume 讓一則 turn 常態性地
    活在多份檔裡，而沒有任何有依據的規則能從中挑一個。挑一個並把它呈現成「這個
    來源」，是導航層最接近編造的動作——它跨不過性質 5 的內容編造那條硬線，但
    它讓「檢索負責導航」這句話在它最該可靠的地方變得不可靠。**任何消費端都不得
@@ -92,7 +94,7 @@ claude-code-ltm＝Claude Code 的長期記憶。在既有的 `~/.claude/projects
 
 `~/.claude-ltm/memory/`（append-only 事件日誌：shown／opened／cited／pinned／
 dismissed，一行一筆 JSON Lines）記的是
-**jsonl 記不得的事**——使用歷史。它不適用第 2 條，但受一條獨立硬約束：
+**jsonl 記不得的事**——使用歷史。它是唯一會落地的資料，受一條獨立硬約束：
 
 > **只存指標、統計、與封閉集合的類別標籤；不存 chunk 原文、query 原文、note 原文。**
 
@@ -138,36 +140,23 @@ query 算出、原文隨即丟棄，與「LLM 提取只能用於 routing」是�
 
 本機語料含第三方逐字內容（協調會逐字稿、學生資料、合作者未發表 IP）。因此：
 
-- **零對外通道**：embedding 用 `NLContextualEmbedding`、LLM 用 `FoundationModels`，
-  都在裝置上。不引入任何雲端 embedding／LLM 依賴，即使「只是測試」。
+- **零對外通道**：搜尋只讀本機檔案，不連線。不引入任何雲端 embedding／LLM 依賴，即使「只是測試」。
 - **測試 fixture 用合成資料**，不從真實 `~/.claude/projects/` 複製片段進 repo。
   `fixtures/real/` 已在 `.gitignore`。
 
 ## 技術要點（踩過的坑）
 
-- **中文必須用 `NLContextualEmbedding`**。舊的 `NLEmbedding.sentenceEmbedding(for:)`
-  對 `.traditionalChinese` / `.simplifiedChinese` 回 `nil`——會靜默拿不到向量而不報錯。
-- **向量不可跨 revision 比較**。`NLContextualEmbedding.revision` 變了（通常隨 macOS 更新）
-  就必須重建全部向量，否則新舊向量混在同一個空間裡比距離，結果無意義且不會報錯。
-- **不要加 ANN 索引**——但那份 baseline 的兩個前提都已被實測推翻，理由要換一份。
-  「28 萬 chunk」實際是 **640,760**（2.29 倍），而「chunk 數逼近百萬再議」這個重議
-  觸發**問錯了維度**：`docs/measurements/2026-08-27-query-latency-decomposition.md`
-  量到向量檢索那一段在 6 秒的查詢裡小到量不出來，成本幾乎全在掃描。
-  **誠實邊界**：那份紀錄只有一個規模點，所以它支持「現在不上 ANN」，**不支持**
-  「答案與規模無關」——要判斷它何時會變成瓶頸，需要第二個規模點。
-  #56（`docs/measurements/2026-09-01-scan-parallelism.md`）把掃描並行化後查詢
-  降到 ~1.2s，成本大宗**仍在**共享 refresh/build 路徑——「不上 ANN」的結論
-  不變；那份新紀錄一樣沒有元件級計時，不改變本條的誠實邊界。
-  #58（`docs/measurements/2026-09-01-noop-build-attribution.md`）把那段成本進一步
-  歸因到 #44 的正確性閘 `sourcesWithoutCursor()`（當時是逐列 b-tree 探查，隨索引總量成長）
-  ——仍與向量檢索無關；「不上 ANN」再一次不變。#61 之後閘改讀 trigger 維護的結構計數，
-  改完之後那段成本是多少**還沒有紀錄**（量測在 #75），所以這裡不寫它變快了。
-- **jsonl 不假設 append-only，但利用它**。`scan_state` 表記 `prefixHash`，對得上就從
-  `processedBytes` 續讀，對不上就整份重解。**游標與內容在同一個交易裡**——先前
-  游標在一個獨立的 `state.json`，而那讓它成為第三份真相來源：WAL 回滾帶走內容
-  卻留下超前的游標，於是那段語料永遠不再被解析而 build 印 ✓。那個檔現在既不寫
-  也不讀；舊索引升上來時**不遷移**（游標與內容是否一致這個事實不在磁碟上），
-  而是具名拒絕並要求 `ltm build --full`。
+（索引版的踩坑——分詞、向量、增量併入、側車檔、鎖——隨索引移除，要看就讀 `git show b71cb9e:CLAUDE.md`。）
+
+- **先在原始位元組裡找詞，只解析含有詞的行，再用解碼後的文字確認**。第一步只是縮小範圍，不是答案：原始位元組
+  裡有而解碼後沒有的（欄位名、工具輸出、`ltm_query` 自己的呼叫）都要在第二步剔除。反方向補不回來：JSON 把文字
+  寫成 `\uXXXX` 的行，第一步就看不到。Claude Code 的寫法不跳脫中文；`measure-search --escapes` 可以重數。
+- **project 目錄名不是「把 `/` 換成 `-`」**。每個 ASCII 英數以外的 UTF-16 unit 都換成 `-`，超過 200 個就截斷、
+  再加 `-` 與雜湊。只換 `/` 的話，路徑含 `_`、`.`、空白或中文的專案會找不到自己，而那看起來像「沒有命中」。
+  雜湊的算法不知道，所以截斷的名字用前 200 個字元找，剛好一個才算數。
+- **`NSHomeDirectory()` 不看 `HOME`，看 `CFFIXED_USER_HOME`**。測試的子行程只設 `HOME` 時，合成的事件會寫進真實的
+  `~/.claude-ltm/memory/`，而且測試照樣全綠（#91 踩過）。隔離家目錄兩個都要設，`LTMWorkspace.environment` 已經這樣做。
+- **hook 在使用者的專案目錄裡執行**。`python3 -c` 會先載入那裡的 `json.py`；一律 `python3 -I`。
 - **`FileManager` 的失敗常常不是回 `nil`，是安靜地回「空的」**。實測（#26）：對一個
   權限不足的目錄，`enumerator(at:includingPropertiesForKeys:options:)` **不回 `nil`**
   ——它回一個產出零個項目的 enumerator。所以 `guard let walker = … else { continue }`
@@ -175,19 +164,17 @@ query 算出、原文隨即丟棄，與「LLM 提取只能用於 routing」是�
   要被告知就得用帶 `errorHandler` 的多載。同理 `(try? contentsOfDirectory(…)) ?? []`
   把權限錯誤變成「零個項目」。**判準：問「這個 API 失敗時我怎麼知道」，而不是假設
   它會回 `nil` 或拋錯。**
-- **`FileManager` 的路徑形式不一致，別用字串前綴算相對路徑**。實測（2026-08-17）：
-  `temporaryDirectory` 與 `resolvingSymlinksInPath()` 都給 `/var/folders/…`，而
-  `contentsOfDirectory` 對同一棵樹給 `/private/var/folders/…`。前綴比對因此落空，
-  state 的鍵會退化成絕對路徑——換一台機器就整份語料重解，而且沒有任何錯誤訊息。
-  相對鍵要在**遍歷當下**由起點目錄構造。
+- **`FileManager` 的路徑形式不一致，別用字串前綴算相對路徑**。`temporaryDirectory` 與
+  `resolvingSymlinksInPath()` 都給 `/var/folders/…`，而 `contentsOfDirectory` 對同一棵樹給
+  `/private/var/folders/…`。前綴比對因此落空，而且沒有任何錯誤訊息。相對路徑要在**遍歷當下**由起點目錄構造；
+  `TranscriptFiles` 直接用 `readdir` 與 `fts`，拿到的就是名字與相對路徑。
 - **語料是外來資料，解析路徑一律不得 trap**。`Anchor` 與各識別碼型別對非法值是
-  `preconditionFailure`（那是給呼叫端錯誤用的），所以 ingest 端必須先 `validate`
+  `preconditionFailure`（那是給呼叫端錯誤用的），所以讀語料的那一端必須先 `validate`
   再建構，不合法就跳過並記帳。跳過本身要能說出「跳了幾筆、為什麼」——沉默的跳過
-  等於索引少了東西而沒人會發現。
-- **band 是相關度分層，不是名次**。融合名次每筆都不同，拿它當 band 會讓每個候選
-  自成一帶、任何策略都無處可移——而且**不會報錯**（沒有跨帶嘗試，guard 不 fire），
-  `human-like` 與 `archival` 逐字相同。現行規則是命中的通道數（多重編碼），零參數，
-  帶內分佈量測見 `docs/measurements/2026-08-17-band-population.md`。
+  等於少搜了東西而沒人會發現。
+- **band 是相關度分層，不是名次**。名次每筆都不同，拿它當 band 會讓每個候選自成一帶、任何策略都無處可移——而且
+  **不會報錯**（沒有跨帶嘗試，guard 不 fire），`human-like` 與 `archival` 逐字相同。現行規則是**少了幾個查詢詞**：
+  全中是 0，少一個是 1。零參數，不需要評估集來校準。
 - **`sessionId` 不是身分，是導航資訊，而且是複數**。session resume 會把同一則 turn
   複製進新檔案並換上新的 sessionId（全語料 8,324 檔 12,488 筆、內容 **100%** 相同、
   其中 98.9% 的 sessionId 不同——`docs/measurements/2026-08-18-resume-duplication.md`）。
@@ -195,28 +182,9 @@ query 算出、原文隨即丟棄，與「LLM 提取只能用於 routing」是�
   「turn 不見了」。anchor 的 source 用 project 指紋。
   **也不要退一步存「其中一個」**：那正是 #25 的病灶（見上方第三次違反）。人類記憶
   裡 source memory 與 content memory 本來就可分離——來源是複數或缺失都不損害記憶
-  本身，會出問題的是硬把它壓成單值。導航的 session 一律走 `chunk_sources` 的全部
-  來源。
+  本身，會出問題的是硬把它壓成單值。導航的 session 一律列出持有它的全部來源。
 - **讀歷史與寫歷史是兩件事**。把「要不要記錄」與「要不要讀取」綁在同一個旗標上，
   會讓策略在沒開記錄時安靜地拿到空投影，而輸出照樣宣稱跑了那個策略。
-- **索引層不知道語料在哪，也不自己判斷路徑是否在語料內**。語料根由 facade 傳入；
-  「這條路徑在不在語料裡」的判定（inode 身分、symlink、firmlink）住在 LTMMemory 的
-  `CorpusLocation`，索引層只宣告 `CorpusContainmentPolicy` 這個需求，由 facade 注入。
-  複製那份判定會漂移，而漂移的方向是「放行了不該放行的路徑」且不報錯。
-- **同一件事有兩個寫者，就是兩份會漂移的規格**。`refreshIncrementally` 曾經自己算
-  向量、自己配 row、自己 append 側車——與 `IndexBuilder` 做同一件事的第二份實作。
-  修好其中一份不會修好另一份，而且**沒有任何訊號**：側車落地順序改了、只改了一份，
-  崩在中間就留下「DB 宣稱 N 個向量、檔案只有 N−k 個」。修法是刪掉一份，不是把
-  正確順序照抄過去。
-- **`ftruncate` 對較短的檔案是補零延長，不是報錯**（POSIX）。所以「截斷回宣稱長度」
-  這個動作在檔案**比宣稱短**的方向上是騙人的：缺掉的向量會被一堆零取代，而零向量
-  與任何查詢的點積都是 0——向量通道靜默失效，筆數核對從此永遠通過。截斷只准縮。
-  檔案比宣稱的短代表向量真的不見了，那是拒答的理由，不是修補的機會。
-- **來源檔與 chunk 是多對多，刪除的粒度不可以是單一欄位**。session resume 讓同一則
-  turn 活在多個檔裡（去重之後只有一列）。若那一列只用一個 `source_key` 欄位記住
-  「我來自哪裡」，刪掉那個檔就會刪掉**另一個檔還持有的** turn，而另一個檔沒有變動、
-  增量掃描不會重新產出它——增量與全量重建就此不等價（違反不變式 2），症狀只有
-  「以前找得到的東西現在找不到」。
 - **破壞性命令要問「在最常見的情境下，它做的事跟它的名字一樣嗎」**。
   `ltm memory --prune` 的名字與說明都是「丟掉讀不回來的紀錄」，而在它**主要的**
   觸發情境（定址規則換代，於是舊紀錄全部讀不回來）裡，它做的事是「清空整份歷史」。
@@ -433,10 +401,10 @@ codex leg 失敗那幾輪，結論要以「同一家族的 N 個視角都沒看�
 
 ## 誠實邊界
 
-**量測儀器自己會污染語料（#63）**：session 逐字稿裡落進**被索引欄位**的字串都會進索引——
+**量測儀器自己會污染語料（#63）**：session 逐字稿裡落進**搜得到的欄位**的字串，之後的查詢都找得到——
 純字串 `message.content`（使用者鍵入的 prompt 常是這一種，整段）、`text` block（輸入、Claude 的
-散文）與 tool_use 的七個 metadata 欄位（`CorpusScanner.toolMetadataFields`，
-含 Bash `command=`、`ltm_query` 的 `query=`、任何工具的 `description=`）；tool_result 的內容今天
+散文）與 tool_use 的七個 metadata 欄位（`TurnReader.toolMetadataFields`，
+含 Bash `command=`、任何工具的 `description=`；`ltm_query` 自己的呼叫例外，整個搜不到——#62）；tool_result 的內容今天
 不進（#6 追蹤中）。所以基準查詢只能活在 `scripts/baseline-queries.txt`、量測只能印編號
 （`scripts/measure-baseline.sh`），規則與那張「什麼會進索引」的表在 `docs/measurements/README.md`
 ——**不要在 session 裡顯示、引述、或用 MCP 工具查那個檔的任何一條**。

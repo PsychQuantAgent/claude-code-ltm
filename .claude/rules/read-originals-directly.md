@@ -22,7 +22,14 @@
 
 ## 現況
 
-現行程式還不符合：`~/.claude-ltm/derived/` 的 `index.sqlite3` 存了對話文字，`vectors.bin` 存了向量，查詢前要先 build。改掉它的工作在 #91。在那之前，`CLAUDE.md` 不變式 2（索引是純衍生物）繼續管現有的索引，但不要再為它加新功能。
+2026-12-25 起（#91）程式照這三條做：`LTMSearch` 在查詢當下讀原始檔，索引模組已經移除。守著它們的測試：
+
+- 不存複本：`ltm` 只寫 `Sources/LTMMemory/WriteSites.swift` 列出的地方（`WriteSiteTableSyncTests`），也不載入資料庫、
+  向量或模型的框架（`PackageDependencyTests`）。
+- 馬上能用：`CLICommandTests` 在空的家目錄跑第一次查詢，比對前後的檔案清單。
+- 不失真：`PassageTests` 與 `SearchOracleTests` 逐字對照原文。
+
+升級前留下的 `~/.claude-ltm/derived/` 不再使用。`ltm` 只提醒可以刪掉，不自己刪。
 
 ## 為什麼
 
