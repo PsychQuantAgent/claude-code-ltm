@@ -50,8 +50,8 @@ public enum RankingGuard {
         var originalIndex: [Anchor: Int] = [:]
         for (i, candidate) in original.enumerated() { originalIndex[candidate.anchor] = i }
         guard originalIndex.count == original.count else {
-            // 輸入本身就有重複 anchor。這是上游的錯（例如 lexical 與 vector 兩路
-            // 送了同一段而沒去重），但必須在這裡外顯——否則交錯器會因為可取出的
+            // 輸入本身就有重複 anchor。這是上游的錯（例如同一則 turn 送了
+            // 兩次而沒去重），但必須在這裡外顯——否則交錯器會因為可取出的
             // 相異 anchor 少於 count 而空轉。
             throw StrategyViolation.candidateSetChanged
         }

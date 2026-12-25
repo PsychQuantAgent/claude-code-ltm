@@ -219,7 +219,7 @@ func refusesAMemoryRootInsideTheCorpus() throws {
     // 尚不存在的路徑：`mkdir -p` 對既存的目錄是 no-op，那種佈局驗不到「先檢查、後建立」（#44）。
     let target = workspace.corpus.root.appendingPathComponent("store")
     let before = try C.snapshot(of: workspace.corpus.root)
-    for arguments in [["query", "zebra", "--record", "--all-projects"], ["mark", UUID().uuidString, "1", "--opened"], ["memory"]] {
+    for arguments in [["query", "zebra", "--record", "--all-projects"], ["mark", UUID().uuidString, "1", "--opened"], ["memory"], ["memory", "--prune"]] {
         let result = try workspace.run(arguments, adding: ["LTM_MEMORY_ROOT": target.path])
         #expect(result.code == 5 && result.err.contains("唯讀語料") && result.err.contains("store"), "\(result)")
     }
@@ -243,7 +243,9 @@ func memoryCommandPrintsLineNumbersNeverContent() throws {
     _ = try workspace.run(["query", "zebra", "--project", "P", "--record"])
     let sentinel = "SENTINEL-DO-NOT-PRINT-c7f3a91e"
     try appendBrokenRecord(sentinel, to: workspace)
+    let before = try Data(contentsOf: workspace.eventsFile)
     let result = try workspace.run(["memory"])
+    #expect(try Data(contentsOf: workspace.eventsFile) == before, "只檢查不能改檔案")
     #expect(result.out.contains("行號"), "壞行必須被報出來——不報等於這個命令沒作用")
     #expect(!(result.out + result.err).contains(sentinel))
     // 會讀歷史的查詢撞上同一行：訊息要說得出怎麼補救，不是裸的 enum。

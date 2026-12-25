@@ -11,7 +11,7 @@ import Foundation
 /// 判定本身（逐段解析 symlink、`..` 在解析後才消解、`(st_dev, st_ino)` 身分
 /// 比對、firmlink）住在 `LTMMemory.CorpusLocation`，只有一份。
 ///
-/// 兩個被否決的替代方案，理由留著免得日後有人「順手簡化」：
+/// 兩個被否決的替代方案，理由留著免得日後有人「順手簡化」（寫於索引層還在的時候；`LTMIndex` 已經移除，#91）：
 ///
 /// 1. **讓需要它的模組直接依賴 `LTMMemory`**——那會讓索引層看得到
 ///    `FileEventStore`。依賴宣告是那條紀律唯一的執行點（見 `Package.swift` 檔頭）。

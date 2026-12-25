@@ -4,8 +4,8 @@ import LTMCore
 /// 相關性帶。`rank` 越小越相關。
 ///
 /// 帶是重排的圍籬：策略只能在同一帶內動順序。用「帶」而不是「分數百分比」的
-/// 理由見 design——RRF 分數是 rank 導出的、跨查詢沒有穩定語義，百分比上限
-/// 沒有可指涉的對象。
+/// 理由見 design——分數只在同一次查詢、同一帶裡可以比，跨查詢沒有穩定語義，百分比
+/// 上限沒有可指涉的對象。
 public struct RelevanceBand: Sendable, Hashable, Comparable, Codable {
     public let rank: Int
     public init(rank: Int) { self.rank = rank }

@@ -151,8 +151,7 @@ public struct InterleavingHarness: Sendable {
         let queryClass = QueryClassifier.classify(query)
         let presentationID = PresentationID.random()
 
-        // 候選內的 anchor 必須唯一。不唯一時（例如 lexical 與 vector 兩路送了同一段
-        // 而沒去重），下面的 `taken` 去重會讓可取出的相異 anchor 少於 count——
+        // 候選內的 anchor 必須唯一。不唯一時（例如同一則 turn 送了兩次而沒去重），下面的 `taken` 去重會讓可取出的相異 anchor 少於 count——
         // 舊版迴圈會因此在兩個 guard 之間無限翻面空轉、CPU 燒滿而不是回錯。
         // （#1 verify 2026-08-11，logic lens 實測 test bundle 掛住需 kill -9。）
         var seen: Set<Anchor> = []

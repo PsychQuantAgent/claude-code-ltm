@@ -39,6 +39,9 @@ import LTMCore
 ///
 /// ## 這一檔的存廢完全取決於「平手到底常不常見」
 ///
+/// **#91 起平手是常態**：分數是命中的詞有多少見的總和，命中同一組詞的 turn 分數必然相同。以下關於 RRF 與三路通道的
+/// 推導與量測是索引版時的，留著是因為它們說明了這一檔為什麼存在。
+///
 /// base score 兩兩相異時，`conservative` **可證明等同於 `archival`**（回傳原順序、
 /// 位移全 0，測試 `conservativeNeverReordersCandidatesWithDifferentBaseScores`
 /// 就是在證這件事）。所以平手發生率就是這一檔的全部。

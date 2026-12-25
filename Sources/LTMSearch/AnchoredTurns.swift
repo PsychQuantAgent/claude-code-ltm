@@ -7,7 +7,7 @@ import LTMCore
 /// 整批讀完放進值型別：`CorpusReader` 會對每一筆事件問一次，不能每問一次就掃一次檔。
 public struct AnchoredTurns: CorpusReader {
     private let turns: [String: Turn]
-    /// 中途被叫停，有些 turn 沒找到是因為還沒讀到。
+    /// 中途被叫停、或有檔讀不到：有些 turn 沒找到是因為沒讀到，不是不在了。
     public let isPartial: Bool
 
     /// 不讀任何檔案；給不看歷史的策略用。
@@ -30,10 +30,13 @@ public struct AnchoredTurns: CorpusReader {
         guard !wanted.isEmpty else { return .none }
         let files = TranscriptFiles(corpusRoot: corpusRoot)
         var work: [(file: TranscriptFile, source: String, ids: Set<String>)] = []
+        var isListed = true
         for project in try files.projects() {
             let source = ProjectFingerprint.of(project)
             guard let ids = wanted[source] else { continue }
-            work += try files.list(.project(project)).files.map { ($0, source, ids) }
+            let listing = try files.list(.project(project))
+            work += listing.files.map { ($0, source, ids) }
+            if !listing.unreadableProjects.isEmpty { isListed = false }
         }
         let found = Slots<(turns: [String: Turn], finished: Bool)>(count: work.count)
         let items = work
@@ -43,7 +46,7 @@ public struct AnchoredTurns: CorpusReader {
         var turns: [String: Turn] = [:]
         // 同一則 turn 的副本內容相同；先到先得，順序固定所以結果固定。
         for part in found.values { turns.merge(part?.turns ?? [:]) { first, _ in first } }
-        return AnchoredTurns(turns: turns, isPartial: found.values.contains { $0?.finished != true })
+        return AnchoredTurns(turns: turns, isPartial: !isListed || found.values.contains { $0?.finished != true })
     }
 
     private static let marker = ByteNeedle("\"uuid\":\"".utf8.map { ($0, false) })
@@ -74,6 +77,6 @@ public struct AnchoredTurns: CorpusReader {
         let ending = LineScanner(blockSize: 1 << 20).scan(
             path: file.path, segment: FileSegment(file: 0, start: 0, end: nil), shouldStop: shouldStop,
             body: { bytes, range, _, _ in search(bytes, range) })
-        return (turns, ending != .stopped)
+        return (turns, ending == .finished)
     }
 }

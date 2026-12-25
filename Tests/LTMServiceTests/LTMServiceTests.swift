@@ -103,6 +103,7 @@ func historyMovesResultsWithinABand() throws {
     #expect(humanLike.hits[2].displacement == 1 && humanLike.hits[2].historyDescription != "none")
 }
 
+// spectra-scenario: memory-events / Anchor survives a session resume / One turn observed through two session files
 @Test("session 被 resume 之後，使用歷史仍然對得上同一則 turn")
 func historySurvivesResume() throws {
     let workspace = try ServiceWorkspace()

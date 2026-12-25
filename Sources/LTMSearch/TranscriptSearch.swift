@@ -18,6 +18,12 @@ public struct SearchRequest: Sendable {
         self.scope = scope
         self.limit = limit
     }
+
+    func withLimit(_ limit: Int) -> SearchRequest {
+        var copy = self
+        copy.limit = limit
+        return copy
+    }
 }
 
 /// 一則命中的 turn，附它的指標。
@@ -115,7 +121,11 @@ public struct TranscriptSearch: Sendable {
 
     public func run(_ request: SearchRequest) throws -> SearchOutcome {
         precondition(request.limit > 0, "limit 要由呼叫端先驗過")
-        let deadline = request.timeLimit.map { now().addingTimeInterval($0) }
+        return try search(request, deadline: request.timeLimit.map { now().addingTimeInterval($0) }, without: [])
+    }
+
+    /// - Parameter lost: 掃描之後讀不回來的檔。這一次不搜，但要說出來。
+    private func search(_ request: SearchRequest, deadline: Date?, without lost: Set<String>) throws -> SearchOutcome {
         let listing = try files.list(request.scope)
         var coverage = CoverageReport(scope: request.scope)
         coverage.otherProjects = listing.otherProjects
@@ -126,7 +136,7 @@ public struct TranscriptSearch: Sendable {
         // 同一個檔可以從兩個路徑看到（連結）；搜一次、數一次。
         var once: Set<FileIdentity> = []
         var subagents: [TranscriptFile] = []
-        for file in listing.files {
+        for file in listing.files where !lost.contains(file.key) {
             if request.excludedSessions.contains(file.sessionName) {
                 excluded.insert(file.sessionName)
             } else if file.isSubagent, !request.includeSubagents {
@@ -138,10 +148,8 @@ public struct TranscriptSearch: Sendable {
         for file in subagents where once.insert(file.identity).inserted { coverage.subagentsLeftOut.add(file) }
 
         // 多留一名：這樣才知道後面還有沒有。
-        var internalRequest = request
-        internalRequest.limit += 1
-        let request = internalRequest
-        let limit = request.limit - 1
+        let limit = request.limit
+        let request = request.withLimit(limit + 1)
 
         let segments = targets.enumerated().flatMap {
             FileSegment.split(file: $0.offset, size: $0.element.size, length: segmentLength)
@@ -177,22 +185,14 @@ public struct TranscriptSearch: Sendable {
         guard !shared.isCancelled else { throw Cancelled() }
 
         let total = shared.total(request: request)
-        var unreadable = Set(shared.unreadable)
+        let unreadable = lost.union(shared.unreadable)
         coverage.damagedLines = total.damagedLines
         coverage.unusableRecords = total.unusableRecords
         // 只說真的有、而且真的跳過的。打錯的識別碼什麼都沒排除，說成排除了就是騙人。
         coverage.excludedSessions = excluded.union(total.excludedHere).sorted()
         let unfinished = Set(segments.indices.filter { !shared.isFinished($0) }.map { segments[$0].file })
-        var remaining = FileTally()
-        for (index, file) in targets.enumerated() {
-            if unreadable.contains(file.key) { continue }
-            if unfinished.contains(index) { remaining.add(file) } else { coverage.searched.add(file) }
-        }
-        // `targets` 是新到舊，所以第一個沒搜完的檔就是界線。
-        if let first = unfinished.min() {
-            coverage.cut = .init(remaining: remaining, searchedBackTo: targets[first].modified)
-        }
         var turns: [ScoredTurn] = []
+        var vanished: Set<String> = []
         for candidate in rank(total) {
             if turns.count == limit {
                 coverage.hasMore = true
@@ -202,10 +202,23 @@ public struct TranscriptSearch: Sendable {
                 turns.append(turn)
             } else {
                 // 掃描之後檔案被刪掉或改寫了。那一筆回傳不了，但不能當作沒有這回事。
-                unreadable.formUnion(candidate.group.holders.map { targets[$0.location.file].key })
+                vanished.formUnion(candidate.group.holders.map { targets[$0.location.file].key })
             }
         }
-        coverage.unreadable += unreadable.sorted()
+        // 每種命中組合只留了 `limit` 筆多一點，少了幾筆就補不滿，所以不看那些檔再搜一次。沒有時間了就給手上這些。
+        if !vanished.isEmpty, unfinished.isEmpty, !shouldStop() {
+            return try search(request.withLimit(limit), deadline: deadline, without: lost.union(vanished))
+        }
+        let notRead = unreadable.union(vanished)
+        var remaining = FileTally()
+        for (index, file) in targets.enumerated() where !notRead.contains(file.key) {
+            if unfinished.contains(index) { remaining.add(file) } else { coverage.searched.add(file) }
+        }
+        // `targets` 是新到舊，所以第一個沒搜完的檔就是界線。
+        if let first = unfinished.min() {
+            coverage.cut = .init(remaining: remaining, searchedBackTo: targets[first].modified)
+        }
+        coverage.unreadable += notRead.sorted()
         return SearchOutcome(turns: turns, coverage: coverage, parsedLines: total.parsedLines)
     }
 

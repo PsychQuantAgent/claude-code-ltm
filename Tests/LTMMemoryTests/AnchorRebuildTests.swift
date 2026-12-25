@@ -75,6 +75,7 @@ private let longFixture = String(
     #expect(anchor.dereference(in: corpus, key: .forTesting) == .resolved(textAtRecordingTime))
 }
 
+// spectra-scenario: memory-events / Anchor does not depend on how the text was cut / Two ways to cut one text
 @Test func everyAnchorRecordedUnderOneChunkingStillResolvesAfterAnother() {
     let turn = Turn(id: "t1", role: "user", timestamp: Date(), text: longFixture)
     let corpus = FixtureCorpus.single(turn)

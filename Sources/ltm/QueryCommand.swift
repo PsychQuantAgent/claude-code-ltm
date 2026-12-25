@@ -118,7 +118,7 @@ enum QueryCommand {
             printHuman(outcome.hits, footer: footer, ifEmpty: nothingFound(outcome.coverage))
         }
         printCoverage(outcome.coverage)
-        if outcome.isHistoryPartial { Output.error("⚠ 時間到了，使用歷史沒有讀完，排序只用到讀到的部分。") }
+        if outcome.isHistoryPartial { Output.error("⚠ 使用歷史沒有讀完（時間到了，或有檔案讀不到），排序只用到讀到的部分。") }
     }
 
     /// 輸出與一般查詢同形，而且**一個策略名字都不出現**：知道哪個位置來自哪一邊，會影響看的人接下來點哪一筆，而那個

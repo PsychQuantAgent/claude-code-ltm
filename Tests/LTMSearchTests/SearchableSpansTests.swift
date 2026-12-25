@@ -100,3 +100,12 @@ func skipsLinesWithoutParsingThem() throws {
     #expect(outcome.turns.map(\.uuid) == ["hit"])
     #expect(outcome.parsedLines == 1)
 }
+
+@Test("括號種類對不起來：看不懂，交給完整解析", arguments: [
+    #"{"type":"user","uuid":"a","sessionId":"S","timestamp":"t","x":[1},"message":{"content":"zebra"}}"#,
+    #"{"type":"user","uuid":"a","sessionId":"S","timestamp":"t","x":{"y":[1}],"message":{"content":"zebra"}}"#,
+])
+func rejectsMismatchedBrackets(line: String) {
+    let bytes = Array(line.utf8)
+    #expect(bytes.withUnsafeBufferPointer { SearchableSpans.find(in: $0.baseAddress!, length: $0.count) } == nil)
+}

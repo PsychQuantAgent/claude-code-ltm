@@ -97,15 +97,21 @@ struct SearchableSpans {
         switch bytes[start] {
         case UInt8(ascii: "\""): return try skipString(start)
         case UInt8(ascii: "{"), UInt8(ascii: "["):
-            var depth = 0
+            // 每一層是哪一種括號，最內層在最低位。比這更深的交給完整解析。
+            var (depth, kinds): (Int, UInt64) = (0, 0)
             var i = start
             while i < end {
                 switch bytes[i] {
                 case UInt8(ascii: "\""):
                     i = try skipString(i)
                     continue
-                case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+                case UInt8(ascii: "{"), UInt8(ascii: "["):
+                    guard depth < 64 else { throw Unreadable() }
+                    kinds = kinds << 1 | (bytes[i] == UInt8(ascii: "[") ? 1 : 0)
+                    depth += 1
                 case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                    guard kinds & 1 == (bytes[i] == UInt8(ascii: "]") ? 1 : 0) else { throw Unreadable() }
+                    kinds >>= 1
                     depth -= 1
                     if depth == 0 { return i + 1 }
                 default: break

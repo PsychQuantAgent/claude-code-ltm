@@ -34,6 +34,8 @@ Every Example of the specs has one test that carries the marker `spectra-scenari
 - [x] 5.1 The module `LTMIndex`, the known-item harness, the measuring tools that used them and their tests are gone, and nothing in `Sources/` imports SQLite or NaturalLanguage; verified by `PackageDependencyTests` and a clean `swift build`.
 - [x] 5.2 `scripts/measure-baseline.sh` runs against the new command with a whitelist that matches the environment variables the sources read; verified by `BaselineQueryFileTests`.
 
+- [x] 5.3 `ltm memory` (requirement "A command exists to inspect and repair the event store") inspects without writing, and every command that uses the memory root refuses one inside the corpus; verified by the memory tests of `CLICommandTests`.
+
 ## 6. Documents and measurement
 
 - [x] 6.1 `CLAUDE.md`, the rules, `README.md`, the plugin documents and `docs/latency-budget.md` describe direct reading, contain no instruction to build an index, and tell users to raise `cleanupPeriodDays`; verified by content review and a search for `ltm build`, `vectors.bin` and `index.sqlite3`.

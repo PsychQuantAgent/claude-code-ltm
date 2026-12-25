@@ -352,8 +352,8 @@ func followsALinkedProject() throws {
 @Test("檔案在掃描之後、讀回之前不見了：說出來，名額讓給下一筆")
 func reportsAFileThatVanished() throws {
     let corpus = try SyntheticCorpus()
-    let gone = try corpus.write([C.user("zebra 新", id: "gone", at: C.day(9))], to: "P/S9.jsonl", modified: C.day(9))
-    try corpus.write([C.user("zebra 舊", id: "kept", at: C.day(1))], to: "P/S1.jsonl", modified: C.day(1))
+    let gone = try corpus.write([C.user("zebra 新", id: "gone", at: C.day(9)), C.user("zebra 次新", id: "gone-2", at: C.day(8))], to: "P/S9.jsonl", modified: C.day(9))
+    try corpus.write([C.user("zebra 舊", id: "kept", at: C.day(1)), C.user("zebra 更舊", id: "older", at: C.day(0))], to: "P/S1.jsonl", modified: C.day(1))
     let reads = SteppingClock()
     // 第一次讀的是 S9，第二次讀 S1；讀 S1 之前把 S9 刪掉。
     let outcome = try run(corpus, "zebra", limit: 1) {
@@ -364,6 +364,8 @@ func reportsAFileThatVanished() throws {
     }
     #expect(outcome.turns.map(\.uuid) == ["kept"])
     #expect(outcome.coverage.unreadable == ["P/S9.jsonl"])
+    // 讀不到的檔不能同時算在搜過的裡；還有一筆沒列出來也要說。
+    #expect(outcome.coverage.searched.files == 1 && outcome.coverage.hasMore)
 }
 
 @Test("被切成一半的表情符號不會讓整行讀不了")
