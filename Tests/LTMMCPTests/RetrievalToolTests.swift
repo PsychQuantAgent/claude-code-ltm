@@ -127,7 +127,12 @@ func reportsAPartialSearch() {
     #expect(text[1].contains("7 個檔（5.0 GB）") && text[1].contains("1970-01-01T00:00:00Z") && text[1].contains("LTM_MCP_SEARCH_SECONDS"))
     #expect(text[2].contains("4 個") && text[2].contains("a␤b") && !text[2].contains("、e"))
     #expect(text.count == 5 && text.allSatisfy { !$0.contains("\n") })
+    // 掃描不保證看得到每一種損壞，所以只能說「至少」。
+    #expect(text[3].contains("至少 2 行") && text[4].contains("至少 1 則"))
     #expect(CoverageText.lines(coverage, for: .commandLine, root: URL(fileURLWithPath: "/corpus"))[1].contains("--max-seconds"))
+    // 沒搜完的那個檔是 0.7 秒改的：寫成 0 秒的話，「之後改過的都搜過了」就把它也算進去了。
+    coverage.cut = .init(remaining: FileTally(files: 1, bytes: 1), searchedBackTo: Date(timeIntervalSince1970: 0.7))
+    #expect(CoverageText.lines(coverage, for: .tool, root: URL(fileURLWithPath: "/corpus"))[1].contains("1970-01-01T00:00:01Z"))
 }
 
 @Test("沒有對應 project 的工作目錄：要求明示；明示搜全部就可以")
@@ -192,4 +197,15 @@ func passesTheLimitAndCancellationToTheSearch() throws {
     configuration.searchSeconds = 0
     let answer = try RetrievalTool.make(configuration).run(MCPCall(arguments: ["query": "zebra"]))
     #expect(answer.contains("時間到了，還有 1 個檔") && answer.contains("還沒搜完") && !answer.contains("沒有找到。"))
+}
+
+@Test("工作目錄對應不到 project 而明示搜全部：照樣用這次呼叫的識別碼認出目前這段對話")
+func findsTheCallerWithoutAProject() throws {
+    let setup = try Setup()
+    try setup.corpus.write([C.user("zebra 決定", id: "answer", session: "stale")], to: "elsewhere/stale.jsonl")
+    try setup.corpus.write(
+        [C.user("zebra 問題", id: "question", session: "main"), C.assistant([["type": "tool_use", "id": "toolu_9", "name": "x", "input": [:]]], session: "main")],
+        to: "elsewhere/main.jsonl")
+    let answer = try setup.ask(["query": "zebra", "all_projects": true], toolUseID: "toolu_9", session: "stale")
+    #expect(answer.contains("turn answer") && !answer.contains("turn question") && answer.contains("session main"))
 }

@@ -22,6 +22,7 @@ public struct SearchRequest: Sendable {
 
 /// 一則命中的 turn，附它的指標。
 public struct ScoredTurn: Sendable, Equatable {
+    /// 對話檔整份出現在兩個 project 底下時，是名字排在前面的那一個；每個檔的位置在 `sources`。
     public let project: String
     /// 含有這則 turn 的每一個（搜過的）檔各自的 session。集合，排序只為顯示穩定，**不得挑一個當代表**（#25）。
     public let sessions: [String]
@@ -75,9 +76,9 @@ public struct CoverageReport: Sendable, Equatable {
     public var excludedSessions: [String] = []
     /// 讀不到的 project 與檔案。
     public var unreadable: [String] = []
-    /// 含有查詢的詞、但不是合法 JSON 的行。
+    /// 含有查詢的詞、但不是合法 JSON 的行。下界：括號對得上而內容不合法的行，進不了榜就不會檢查。
     public var damagedLines = 0
-    /// 含有查詢的詞、但缺指標而不能回傳的對話。
+    /// 含有查詢的詞、但缺指標而不能回傳的對話。下界：欄位都在而值不能用的，進不了榜就不會檢查。
     public var unusableRecords = 0
     public var cut: Cut?
     /// 命中的比 `limit` 多，有些沒有列出來。
@@ -122,12 +123,14 @@ public struct TranscriptSearch: Sendable {
 
         var targets: [TranscriptFile] = []
         var excluded: Set<String> = []
+        // 同一個檔可以從兩個路徑看到（連結）；搜一次、數一次。
+        var (searchedOnce, leftOutOnce): (Set<FileIdentity>, Set<FileIdentity>) = ([], [])
         for file in listing.files {
             if request.excludedSessions.contains(file.sessionName) {
                 excluded.insert(file.sessionName)
             } else if file.isSubagent, !request.includeSubagents {
-                coverage.subagentsLeftOut.add(file)
-            } else {
+                if leftOutOnce.insert(file.identity).inserted { coverage.subagentsLeftOut.add(file) }
+            } else if searchedOnce.insert(file.identity).inserted {
                 targets.append(file)
             }
         }
@@ -317,7 +320,8 @@ final class SegmentScan: @unchecked Sendable {
 
     /// 詞在對話文字裡，而且這一行還可能進榜。
     ///
-    /// 看不懂結構的行、缺指標欄位的紀錄不管進不進得了榜都要解析：它們要數出來，而那個數字不能隨 `limit` 改變。
+    /// 看不懂結構的行、缺指標欄位的紀錄不管進不進得了榜都要解析：它們要數出來。別種損壞（數字寫錯、時間讀不懂）
+    /// 要解析才看得到，進不了榜的行因此不會算進去，所以回報的數字說的是「至少」。
     private func needsParsing(_ bytes: UnsafePointer<UInt8>, length: Int, terms: UInt8) -> Bool {
         guard let found = SearchableSpans.find(in: bytes, length: length) else { return true }
         var count = 0
@@ -339,12 +343,14 @@ final class SegmentScan: @unchecked Sendable {
         case .invalidJSON:
             // 檔案結尾沒有換行的那一行可能正在被寫入，那不是損壞。
             if isTerminated { damagedLines += 1 }
-        case .unusable: unusableRecords += 1
+        case .unusable(let pieces):
+            if matchedTerms(in: pieces) != 0 { unusableRecords += 1 }
         case .turn(let turn):
             guard !excludedSessions.contains(turn.sessionID) else { return }
             let terms = matchedTerms(in: turn.pieces)
             guard terms != 0 else { return }
-            let digest = TextDigest(of: turn.isWhole ? turn.text : "\(file.project)/\(turn.uuid)")
+            // 文字不代表整則內容時，只有同一則 turn 的副本算相同。
+            let digest = TextDigest(of: turn.isWhole ? turn.text : "\(turn.uuid)\n\(turn.text)")
             floor.note(digest, matchCount: terms.nonzeroBitCount)
             selection.add(
                 MatchedTurn(

@@ -287,3 +287,19 @@ func jsonNamesTheToolField() throws {
     let hits = try json(workspace.run(["query", "zebra", "--project", "P", "--json"]))
     #expect(hits[0]["snippetSource"] == nil && hits[1]["snippetSource"] as? String == "Bash command")
 }
+
+@Test("stdout 與 stderr 接到同一個地方時，說明不會插進原文中間")
+func coverageFollowsTheResults() throws {
+    let texts = (0..<40).map { "flock \($0) " + String(repeating: "甲乙丙丁", count: 140) }
+    let workspace = try LTMWorkspace()
+    try workspace.corpus.write(texts.enumerated().map { C.user($1, id: "t\($0)", at: C.day($0)) }, to: "P/S1.jsonl")
+    for option in [[], ["--json"]] {
+        let command = [try LTMProcess.executable().path, "query", "flock", "--project", "P", "--k", "39"] + option
+        let result = try LTMProcess.run(
+            ["-c", "exec \"$0\" \"$@\" 2>&1"] + command, environment: workspace.environment, directory: workspace.directory,
+            executable: URL(fileURLWithPath: "/bin/sh"))
+        let position = try #require(result.out.range(of: "搜了 1 個檔"))
+        #expect(result.out.utf8.count > 60_000)
+        #expect(!result.out[position.upperBound...].contains("甲乙丙丁") && !result.out.contains("\u{FFFD}"), "\(option)")
+    }
+}

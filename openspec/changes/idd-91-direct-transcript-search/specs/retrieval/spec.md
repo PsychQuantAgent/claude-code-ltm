@@ -32,7 +32,7 @@ Retrieval SHALL open files under the corpus root for reading only, and no code p
 
 ### Requirement: A query is a set of at most eight literal terms
 
-The query text SHALL be split into terms on white space; text inside a pair of double quotes SHALL form one term including its white space. A term SHALL match by literal occurrence. ASCII letters SHALL match regardless of case. A term that contains Han characters SHALL also match its traditional and its simplified form, computed on the device. A term SHALL count as a repeat only when every form it matches is a form another term matches as well; two terms that merely share one form SHALL both be searched. A query with no term, with more than eight, or with a term longer than 200 characters SHALL be refused with a message that names the reason; terms SHALL NOT be dropped silently.
+The query text SHALL be split into terms on white space; text inside a pair of double quotes SHALL form one term including its white space. A term SHALL match by literal occurrence. ASCII letters SHALL match regardless of case. A term that contains Han characters SHALL also match its traditional and its simplified form, as the conversion tables of the operating system give them. Other variants of a character are different terms: `台灣` does not match `臺灣`, and the tool description SHALL say so. A term SHALL count as a repeat only when every form it matches is a form another term matches as well; two terms that merely share one form SHALL both be searched. A query with no term, with more than eight, or with a term longer than 200 characters SHALL be refused with a message that names the reason; terms SHALL NOT be dropped silently.
 
 #### Scenario: Terms are literal and independent
 
@@ -104,7 +104,7 @@ A result SHALL come only from a record whose top-level `type` is `user` or `assi
 
 ### Requirement: The relevance band is the number of query terms a turn lacks
 
-The band of a result SHALL be the number of query terms minus the number of distinct terms its text contains, so band 0 holds the turns that contain every term. Its base score SHALL be the sum of `ln(M / df)` over the terms it contains, where `df` is the number of lines in the searched files whose raw text contains the term and `M` the number of lines that contain at least one term. Results SHALL be ordered by band, then by base score, highest first, then by timestamp, newest first, then by project and turn identifier. Neither rule takes a configured parameter.
+The band of a result SHALL be the number of query terms minus the number of distinct terms its text contains, so band 0 holds the turns that contain every term. Its base score SHALL be the sum of `ln(M / df)` over the terms it contains, where `df` is the number of lines in the searched files whose raw text contains the term and `M` the number of lines that contain at least one term. Results SHALL be ordered by band, then by base score, highest first, then by timestamp, newest first, then by turn identifier and project. Neither rule takes a configured parameter.
 
 #### Scenario: More terms outrank rarer terms, and rarer terms outrank newer turns
 
@@ -138,7 +138,7 @@ The memory a search uses to choose its results SHALL NOT grow with the number of
 
 ### Requirement: Returned text is a verbatim passage whose cuts are marked
 
-The text returned with a result SHALL be one contiguous passage of the searchable text of its turn, character for character, chosen so that it contains as many different matched terms as fit. It SHALL be at most 600 characters. The result SHALL say whether text before or after the passage was left out, and SHALL list the terms its turn matched. The name of a tool is not text left out of a passage taken from a field of the same call. Text output MAY show every kind of line break as one kind, because it has to start each line with its own prefix; the JSON output SHALL keep the characters of the transcript.
+The text returned with a result SHALL be one contiguous passage of the searchable text of its turn, character for character, chosen so that it contains as many different matched terms as fit. It SHALL be at most 600 characters. The result SHALL say whether text before or after the passage was left out, and SHALL list the terms its turn matched. The name of a tool is not text left out of a passage taken from a field of the same call; next to any other passage it is. Text output MAY show every kind of line break as one kind, because it has to start each line with its own prefix; the JSON output SHALL keep the characters of the transcript.
 
 #### Scenario: A long turn is cut around its matches
 
@@ -153,7 +153,7 @@ The text returned with a result SHALL be one contiguous passage of the searchabl
 
 ### Requirement: Copies and repeated text take one result slot
 
-A turn that several searched files contain SHALL be one result carrying the session identifiers of all of them. Turns of any project in scope that match the same terms and whose text is identical apart from white space SHALL be one result, the newest of them, with the number of others found; the number SHALL be presented as a lower bound. A turn whose searchable text does not show all of a tool call, because a field was cut or a field outside the seven exists, SHALL NOT be merged with another turn: equal excerpts do not make equal calls.
+A turn that several searched files contain SHALL be one result carrying the session identifiers and the paths of all of them, also when the files lie under different projects; its `project` is then the first of them by name. A file that is reached through more than one path SHALL be searched and counted once. Turns of any project in scope that match the same terms and whose text is identical apart from white space SHALL be one result, the newest of them, with the number of others found; the number SHALL be presented as a lower bound. A turn whose searchable text does not show all of a tool call, because a field was cut or a field outside the seven exists, SHALL NOT be merged with another turn: equal excerpts do not make equal calls.
 
 #### Scenario: A template does not fill the result list
 
@@ -168,7 +168,7 @@ A turn that several searched files contain SHALL be one result carrying the sess
 
 ### Requirement: A search stops at its deadline and says how far it got
 
-When a deadline is given, the search SHALL stop reading soon after it passes and SHALL return the results found so far. Files SHALL be searched in order of modification time, newest first. The report SHALL then state that the search is incomplete, how many files were not finished and their size, and the modification time after which every file in scope was searched. Without a deadline the search SHALL read every file in scope. The same deadline SHALL bound the reading of the transcripts that the usage history points at, and an answer whose history was not read to the end SHALL say so.
+When a deadline is given, the search SHALL stop reading soon after it passes and SHALL return the results found so far. Files SHALL be searched in order of modification time, newest first. The report SHALL then state that the search is incomplete, how many files were not finished and their size, and a time after which every file changed in scope was searched. An answer without results from such a search SHALL NOT say that nothing matches. Without a deadline the search SHALL read every file in scope. The same deadline SHALL bound the reading of the transcripts that the usage history points at, and an answer whose history was not read to the end SHALL say so.
 
 #### Scenario: An expired deadline yields a partial answer
 
@@ -185,7 +185,7 @@ When a deadline is given, the search SHALL stop reading soon after it passes and
 
 Every search SHALL report the number and size of the files it searched and the parts of the corpus it left out: subagent transcripts of the projects in scope with their number and size, other projects with their number, sessions excluded by the caller, and files or directories that could not be read. A file that could not be read SHALL NOT be counted as searched, and an excluded session that has no transcript in scope SHALL NOT be reported as excluded. When a match cannot be returned because its file was deleted or rewritten during the search, the file SHALL be reported as unreadable and the next match SHALL take its place. When more turns match than the limit allows, the report SHALL say that there are more. The report SHALL name the corpus root, because the file paths of the results are relative to it.
 
-A line that contains a term but is structurally broken JSON, and a record with a term in its conversation text but without the pointer fields, SHALL be counted in the report whatever the limit. A search SHALL NOT treat an unreadable directory as an empty one. A project directory that is a symbolic link SHALL be searched like any other; a linked directory inside a project SHALL NOT be followed, and the project SHALL then be reported as not completely read.
+A line that contains a term but whose brackets or strings are broken, and a record with a term in its conversation text but without the pointer fields, SHALL be counted in the report whatever the limit. Other damage is seen only when a line is parsed, so the report SHALL present both numbers as lower bounds. A search SHALL NOT treat an unreadable directory as an empty one. A project directory that is a symbolic link SHALL be searched like any other, and reported as unreadable when its target cannot be reached. Inside a project a link to a directory SHALL NOT be followed; the project SHALL then be reported as not completely read, as it SHALL when a link leads nowhere. The one exception is a link named `memory`, where Claude Code keeps notes and no transcripts.
 
 #### Scenario: Left-out parts are named
 

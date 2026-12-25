@@ -89,7 +89,7 @@ func skipsWhatIsNotConversation(line: String) {
     #"{"type":"user","uuid":"a","sessionId":"","timestamp":"2026-01-01T00:00:00Z","message":{"content":"x"}}"#,
 ])
 func reportsTurnsWithoutAPointer(line: String) {
-    #expect(read(line) == .unusable)
+    #expect(read(line) == .unusable([TurnPiece(origin: nil, text: "x")]))
 }
 
 @Test("不是 JSON、或不是物件", arguments: ["", "{", "[1]", "null", #"{"type":"user""#])

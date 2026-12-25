@@ -25,7 +25,8 @@ description: Use when the user refers to something from a past Claude Code conve
 - 好：`flock inode`、`"write lock" 失效`、`cleanupPeriodDays`
 - 不好：`上次我們討論檔案鎖為什麼會失效的那件事`
 
-最多 8 個詞，含越多個的排越前面。英文不分大小寫，中文繁簡都會找。
+最多 8 個詞，含越多個的排越前面。英文不分大小寫，中文的繁體與簡體都會找。同一個字的不同寫法要各給
+一個詞：查「台灣」找不到「臺灣」。
 
 **沒找到就換說法再查**，至少試過兩三種再說「沒有談過」：同義詞、英文原文、檔名、指令、issue 編號、當時會用的縮寫。
 
@@ -53,7 +54,8 @@ description: Use when the user refers to something from a past Claude Code conve
 - `sessions` 是**集合**。同一則 turn 常態性地活在多份檔案裡（session resume 會
   複製它），所以那裡可能有好幾個 id。**不要挑一個當「這個 session」**——它們
   是等價的來源，沒有哪一個是代表。
-- 需要上下文時，去讀 `~/.claude/projects/` 底下列出的那個檔，用 `turn` 的 uuid 找到那一行，看它前後幾行。
+- 需要上下文時，去讀列出的那個檔。路徑相對於回應裡「都在 … 底下」說的那個目錄（通常是 `~/.claude/projects`）；用
+  `turn` 的 uuid 找到那一行，看它前後幾行。
 
 **段落是導航用的，不是答案。** 檢索只負責告訴你「在哪裡」。
 

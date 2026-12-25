@@ -62,7 +62,7 @@ public enum RetrievalTool {
                         "type": "string",
                         "description": """
                             以空白分開的關鍵詞，最多 \(SearchQuery.maximumTerms) 個；要含空白的詞用雙引號包起來。\
-                            英文不分大小寫，中文繁簡都會找。
+                            英文不分大小寫，中文的繁體與簡體都會找；同一個字的不同寫法（台／臺）要各給一個詞。
                             """,
                     ],
                     "limit": [
@@ -104,9 +104,7 @@ public enum RetrievalTool {
         request.timeLimit = TimeInterval(configuration.searchSeconds)
         request.isCancelled = call.isCancelled
         if !arguments.includeCurrentSession {
-            let caller = project.flatMap { project in
-                call.toolUseID.flatMap { CallingSession.find(toolUseID: $0, project: project, corpusRoot: root) }
-            }
+            let caller = call.toolUseID.flatMap { CallingSession.find(toolUseID: $0, project: project, corpusRoot: root) }
             request.excludedSessions = Set([caller ?? configuration.fallbackSession].compactMap { $0 })
         }
         let outcome = try LTMService(corpusRoot: root).query(request)

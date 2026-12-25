@@ -333,10 +333,19 @@ func followsALinkedProject() throws {
     try link("L", "away")
     try link("P/linked", "away")
     try link("broken", "nowhere")
-    #expect(Set(try run(corpus, "zebra", scope: .allProjects).turns.map(\.uuid)) == ["moved", "here"])
+    // `memory` 是 Claude Code 放筆記的地方，不是對話；連到別處也沒有漏掉什麼。
+    try link("L2", "away2")
+    try elsewhere.write([C.user("zebra 三", id: "third")], to: "away2/S3.jsonl")
+    try FileManager.default.createSymbolicLink(
+        atPath: elsewhere.root.appendingPathComponent("away2/memory").path, withDestinationPath: elsewhere.root.appendingPathComponent("away").path)
+    let everything = try run(corpus, "zebra", scope: .allProjects)
+    #expect(Set(everything.turns.map(\.uuid)) == ["moved", "here", "third"] && everything.coverage.unreadable == ["P", "broken"])
+    // 連不到的 project 不是「沒有這個 project」。
+    let broken = try run(corpus, "zebra", scope: .project("broken"))
+    #expect(broken.turns.isEmpty && broken.coverage.unreadable == ["broken"])
     #expect(try run(corpus, "zebra", scope: .project("L")).turns.map(\.uuid) == ["moved"])
     let here = try run(corpus, "zebra")
-    #expect(here.turns.map(\.uuid) == ["here"] && here.coverage.unreadable == ["P"] && here.coverage.otherProjects == 1)
+    #expect(here.turns.map(\.uuid) == ["here"] && here.coverage.unreadable == ["P"] && here.coverage.otherProjects == 3)
 }
 
 // spectra-scenario: retrieval / A file disappears during the search / The newest of two files
@@ -387,4 +396,61 @@ func namesOnlySessionsItLeftOut() throws {
     let corpus = try SyntheticCorpus()
     try corpus.write([C.user("zebra")], to: "P/S1.jsonl")
     #expect(try run(corpus, "zebra") { $0.excludedSessions = ["S1-typo"] }.coverage.excludedSessions.isEmpty)
+}
+
+@Test("project 裡的連結指不到東西，或叫 .jsonl 卻指到資料夾：都要說出來", arguments: ["S9", "S9.jsonl"])
+func reportsLinksThatLeadNowhere(name: String) throws {
+    let corpus = try SyntheticCorpus()
+    try corpus.write([C.user("zebra")], to: "P/S1.jsonl")
+    let target = name.hasSuffix(".jsonl") ? corpus.root.path : "/nonexistent-ltm-target"
+    try FileManager.default.createSymbolicLink(atPath: corpus.root.appendingPathComponent("P/\(name)").path, withDestinationPath: target)
+    #expect(try run(corpus, "zebra").coverage.unreadable == ["P"])
+}
+
+@Test("缺指標的紀錄只在對話文字含有那個詞時才算：欄位名與寫進檔案的內容不算")
+func countsOnlyUnusableRecordsThatMatch() throws {
+    let corpus = try SyntheticCorpus()
+    func record(_ block: [String: Any]) -> String { C.line(["type": "assistant", "message": ["role": "assistant", "content": [block]]]) }
+    try corpus.write([record(C.text("nothing here")), record(C.tool("Write", ["content": "zebra"])), record(C.text("quokka"))], to: "P/S1.jsonl")
+    for (query, count) in [("text", 0), ("zebra", 0), ("quokka", 1)] {
+        #expect(try run(corpus, query).coverage.unusableRecords == count, "\(query)")
+    }
+}
+
+@Test("指令在第 200 字附近換行：只差最後一個字的兩個指令不是相同的文字")
+func doesNotMergeCommandsThatDifferAfterALineBreak() throws {
+    let corpus = try SyntheticCorpus()
+    let lines = ["A", "B"].map { C.assistant([C.tool("Bash", ["command": "zebra " + String(repeating: "x", count: 192) + "\r\n" + $0])], id: $0) }
+    try corpus.write(lines, to: "P/S1.jsonl")
+    let turns = try run(corpus, "zebra").turns
+    #expect(Set(turns.map(\.uuid)) == ["A", "B"] && turns.allSatisfy { $0.repeats == 0 })
+}
+
+@Test("同一則 turn 在兩個 project 底下：是一筆，兩個檔都列出來，不說成另有一則", arguments: [true, false])
+func aTurnHeldByTwoProjectsIsOneResult(isCommand: Bool) throws {
+    let corpus = try SyntheticCorpus()
+    func line(_ session: String) -> String {
+        isCommand
+            ? C.assistant([C.tool("Edit", ["file_path": "/zebra", "new_string": "x"])], id: "same", session: session)
+            : C.user("zebra", id: "same", session: session)
+    }
+    try corpus.write([line("A")], to: "P/A.jsonl")
+    try corpus.write([line("B")], to: "Q/B.jsonl")
+    let turns = try run(corpus, "zebra", scope: .allProjects).turns
+    #expect(turns.count == 1 && turns.first?.repeats == 0)
+    #expect(turns.first?.sources == ["P/A.jsonl", "Q/B.jsonl"] && turns.first?.sessions == ["A", "B"])
+}
+
+@Test("連到同一份語料裡的 project 或檔：同一個檔只搜一次")
+func searchesALinkedFileOnce() throws {
+    let corpus = try SyntheticCorpus()
+    let original = try corpus.write([C.user("zebra", id: "a")], to: "new/S1.jsonl")
+    let link = { (name: String, target: String) in
+        try FileManager.default.createSymbolicLink(
+            atPath: corpus.root.appendingPathComponent(name).path, withDestinationPath: target)
+    }
+    try link("old", original.deletingLastPathComponent().path)
+    try link("new/S2.jsonl", original.path)
+    let outcome = try run(corpus, "zebra", scope: .allProjects)
+    #expect(outcome.coverage.searched.files == 1 && outcome.turns.count == 1 && outcome.turns.first?.repeats == 0)
 }

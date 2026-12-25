@@ -98,4 +98,30 @@ func aWholeCommandIsNotCut() throws {
     #expect(try cut([SyntheticCorpus.text("先刪掉"), command]) == [true, false])
     #expect(try cut([command, SyntheticCorpus.tool("Bash", ["command": "ls"])]) == [false, true])
     #expect(try cut([SyntheticCorpus.tool("Bash", ["command": "rm zebra", "description": "x"])]) == [false, true])
+    // 沒有欄位可取的呼叫，名稱本身就是搜得到的文字：段落沒帶到它就是還有。
+    #expect(try cut([SyntheticCorpus.text("zebra"), SyntheticCorpus.tool("TodoWrite", [:])]) == [false, true])
+    #expect(try cut([SyntheticCorpus.tool("TodoWrite", [:]), SyntheticCorpus.text("zebra")]) == [true, false])
+    #expect(try cut([SyntheticCorpus.tool("TodoWrite", [:]), command]) == [true, false])
+}
+
+@Test("段落裡有幾種詞，跟逐一試過每個位置的最大值相同：詞會重疊，也會包住別的詞")
+func passagesHoldAsManyTermsAsFit() throws {
+    var random = SeededGenerator(seed: 91)
+    let words = ["哈", "哈哈", "a哈", "zz", "哈哈a", "b"]
+    for _ in 0..<1_500 {
+        let text = (0..<Int.random(in: 2...8, using: &random)).map { _ in
+            Bool.random(using: &random)
+                ? String(repeating: ".", count: Int.random(in: 1...7, using: &random))
+                : ["哈哈哈", "a哈哈a", "zz", "哈", "b"].randomElement(using: &random)!
+        }.joined()
+        let terms = Set((0..<3).map { _ in words.randomElement(using: &random)! }).sorted()
+        let limit = Int.random(in: 4...12, using: &random)
+        // 全部是一個 UTF-16 單位的字，所以位置可以直接用字數算。
+        let characters = Array(text)
+        func held(_ slice: ArraySlice<Character>) -> Int { terms.count { String(slice).contains($0) } }
+        let most = characters.indices.map { held(characters[$0..<min(characters.count, $0 + limit)]) }.max() ?? 0
+        guard most > 0 else { continue }
+        let result = try passage([text], terms.joined(separator: " "), limit: limit)
+        #expect(held(ArraySlice(result.text)) == most, "\(text)｜\(terms)｜\(limit)｜\(result.text)")
+    }
 }

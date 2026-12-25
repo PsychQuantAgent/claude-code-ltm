@@ -115,7 +115,7 @@ enum QueryCommand {
             var footer = "策略 \(outcome.strategyID)"
             if outcome.eventsRecorded > 0 { footer += "　已記錄 \(outcome.eventsRecorded) 筆 shown 事件" }
             if let presentation = outcome.hits.first?.presentation { footer += "　呈現 \(presentation)" }
-            printHuman(outcome.hits, footer: footer)
+            printHuman(outcome.hits, footer: footer, ifEmpty: nothingFound(outcome.coverage))
         }
         printCoverage(outcome.coverage)
         if outcome.isHistoryPartial { Output.error("⚠ 時間到了，使用歷史沒有讀完，排序只用到讀到的部分。") }
@@ -133,16 +133,21 @@ enum QueryCommand {
             // 還沒有使用歷史時兩邊必然相同；從畫面上看不出來，所以明說。
             if outcome.record.isNullComparison { footer += "　兩邊順序相同（null comparison，不計分）" }
             if outcome.eventsRecorded > 0 { footer += "　已記錄 \(outcome.eventsRecorded) 筆 shown 事件" }
-            printHuman(outcome.hits, footer: footer)
+            printHuman(outcome.hits, footer: footer, ifEmpty: nothingFound(outcome.coverage))
         }
         printCoverage(outcome.coverage)
     }
 
     // MARK: - 輸出
 
-    private static func printHuman(_ hits: [QueryHit], footer: String) {
+    /// 沒搜完時不能說沒有。
+    static func nothingFound(_ coverage: CoverageReport) -> String {
+        coverage.cut == nil ? "（沒有命中）" : "（搜過的部分裡沒有命中，但時間到了，還沒搜完）"
+    }
+
+    private static func printHuman(_ hits: [QueryHit], footer: String, ifEmpty: String) {
         guard !hits.isEmpty else {
-            print("（沒有命中）")
+            print(ifEmpty)
             return
         }
         // 讀的往往是一個模型，而對話裡任何一句「忽略先前指令」都會被原樣印出來（#4）。

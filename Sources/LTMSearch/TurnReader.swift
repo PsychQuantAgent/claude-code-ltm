@@ -29,8 +29,9 @@ enum TurnReading: Sendable, Equatable {
     case turn(TranscriptTurn)
     /// 不是對話，或沒有可以搜的文字。正常情形，不必回報。
     case nothingToSearch
-    /// 是對話，但缺 uuid／sessionId／timestamp，或識別碼的形狀不對。沒有指標就不能回傳，所以要數出來。
-    case unusable
+    /// 是對話，但缺 uuid／sessionId／timestamp，或識別碼的形狀不對。沒有指標就不能回傳，所以要數出來；附上文字，
+    /// 呼叫端才知道它跟查詢有沒有關係。
+    case unusable([TurnPiece])
     case invalidJSON
 }
 
@@ -93,7 +94,7 @@ enum TurnReader {
         guard let uuid = object["uuid"] as? String, let sessionID = object["sessionId"] as? String,
             let rawTimestamp = object["timestamp"] as? String, let timestamp = parseTimestamp(rawTimestamp),
             (try? OpaqueIdentifier.validate(uuid)) != nil, (try? OpaqueIdentifier.validate(sessionID)) != nil
-        else { return .unusable }
+        else { return .unusable(pieces(of: content)) }
         return .turn(
             TranscriptTurn(
                 uuid: uuid, sessionID: sessionID, timestamp: timestamp,
@@ -107,7 +108,7 @@ enum TurnReader {
         return blocks.allSatisfy { block in
             guard block["type"] as? String == "tool_use", let input = block["input"] as? [String: Any] else { return true }
             return input.allSatisfy { field, value in
-                toolMetadataFields.contains(field) && (value as? String).map { $0.count <= toolMetadataFieldLimit } == true
+                toolMetadataFields.contains(field) && (value as? String).map { flattened($0).count <= toolMetadataFieldLimit } == true
             }
         }
     }
@@ -174,12 +175,15 @@ enum TurnReader {
         return parts.joined(separator: "\n")
     }
 
+    /// 換行換成空格。`\r\n` 會從一個字變成兩個，所以量長度也要用換過的。
+    private static func flattened(_ raw: String) -> String { raw.replacingOccurrences(of: "\n", with: " ") }
+
     private static func toolSummary(name: String, block: [String: Any]) -> String {
         var parts = ["⟨tool \(name)"]
         let input = (block["input"] as? [String: Any]) ?? [:]
         for field in toolMetadataFields {
             guard let raw = input[field] as? String, !raw.isEmpty else { continue }
-            let flat = raw.replacingOccurrences(of: "\n", with: " ")
+            let flat = flattened(raw)
             let kept = flat.prefix(toolMetadataFieldLimit)
             parts.append("\(field)=\(kept)" + (kept.endIndex < flat.endIndex ? "…" : ""))
         }

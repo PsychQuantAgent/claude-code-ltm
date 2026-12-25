@@ -4,7 +4,7 @@
 
 The plugin SHALL register a `UserPromptSubmit` hook. When the prompt matches the cue file, the hook SHALL print exactly one line that says the prompt refers to the past and that `ltm_query` searches earlier conversations with a few short terms; it SHALL NOT run `ltm` or any query. Otherwise it SHALL print nothing.
 
-Matching SHALL have two stages: a match of the cue file against the whole hook input, and, only when that matches, a match against the prompt after removing `<system-reminder>…</system-reminder>` spans. A prompt that begins with one of the shapes Claude Code itself generates (`<`, `Base directory for this skill`, `This session is being continued`, `(Re-invocation of`, `Stop hook feedback:`) SHALL count as no match. When `python3` is missing or the input cannot be parsed, the first stage SHALL decide alone, because a superfluous reminder costs one line.
+ASCII letters in a cue SHALL match regardless of case. Matching SHALL have two stages: a match of the cue file against the whole hook input, and, only when that matches, a match against the prompt after removing `<system-reminder>…</system-reminder>` spans. A prompt that begins with one of the shapes Claude Code itself generates (`<`, `Base directory for this skill`, `This session is being continued`, `(Re-invocation of`, `Stop hook feedback:`) SHALL count as no match. When `python3` is missing or the input cannot be parsed, the first stage SHALL decide alone, because a superfluous reminder costs one line.
 
 `LTM_RECALL_MODE` SHALL accept `cued` (the default) and `off`. `off` SHALL print nothing. Any other value, including the former `always`, SHALL behave as `cued` and SHALL be named once per session on standard error. The hook SHALL exit 0 in every case and SHALL NOT emit a decision.
 

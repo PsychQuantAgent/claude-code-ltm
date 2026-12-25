@@ -5,6 +5,9 @@ description: Use when claude-code-ltm does not work or finds nothing — the use
 
 # 讓 claude-code-ltm 可用
 
+> 這份說明是給 0.6.0 之後的版本。`~/bin/.ltm.version` 寫著 `0.6.0` 的話，裝到的還是索引版，請看
+> [該版的說明](https://github.com/PsychQuantAgent/claude-code-ltm/blob/v0.6.0/plugin/README.md)。
+
 **不需要準備。** 沒有索引要建：每次查詢直接讀 `~/.claude/projects/` 的原始對話檔，裝好就能查。
 `ltm build` 已經拿掉，跑它只會得到一句說明。
 
@@ -12,7 +15,7 @@ description: Use when claude-code-ltm does not work or finds nothing — the use
 
 ```bash
 command -v ltm || ls ~/bin/ltm      # ① binary 在嗎
-ltm query 關鍵詞                     # ② 在談過它的專案目錄裡跑；最上面會說搜了幾個檔
+ltm query 關鍵詞                     # ② 在談過它的專案目錄裡跑；會說搜了幾個檔（在終端機裡是最後面）
 ```
 
 | 看到什麼 | 意思 | 做什麼 |
@@ -28,7 +31,10 @@ ltm query 關鍵詞                     # ② 在談過它的專案目錄裡跑�
 Claude Code 會刪除超過 `cleanupPeriodDays` 天的逐字稿，預設 30 天。ltm 不另外存複本，刪了就找不回來。
 
 ```bash
-python3 -I -c 'import json,os;print(json.load(open(os.path.expanduser("~/.claude/settings.json"))).get("cleanupPeriodDays","沒有設定，預設 30"))'
+python3 -I -c 'import json,os
+path = os.path.expanduser("~/.claude/settings.json")
+settings = json.load(open(path)) if os.path.exists(path) else {}
+print(settings.get("cleanupPeriodDays", "沒有設定，預設 30"))'
 ```
 
 **建議使用者調高，由使用者決定**：在 `~/.claude/settings.json` 加 `"cleanupPeriodDays": 3650`。代價是磁碟空間，先報數字：

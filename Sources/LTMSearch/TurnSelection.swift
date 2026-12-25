@@ -73,13 +73,17 @@ struct MatchedTurn: Sendable {
     let digest: TextDigest
     let location: LineLocation
 
-    func isSameTurn(as other: MatchedTurn) -> Bool { uuid == other.uuid && project == other.project }
+    /// 對話檔可以整份出現在兩個 project 底下，所以只看 uuid。只在文字也相同時才問。
+    func isSameTurn(as other: MatchedTurn) -> Bool { uuid == other.uuid }
 
-    /// 同一種詞組合裡的先後：新的在前，再依 project 與 uuid。這是全序，結果因此不受執行緒數影響。
+    /// 同一種詞組合裡的先後：新的在前，再依 uuid 與 project。這是全序，結果因此不受執行緒數影響。
+    ///
+    /// uuid 要在 project 之前：副本可以在不同的 project 底下，反過來比的話，同一則 turn 的兩個副本會落在別的 turn
+    /// 兩側，留下哪些副本就看讀檔的先後。
     func precedes(_ other: MatchedTurn) -> Bool {
         if timestamp != other.timestamp { return timestamp > other.timestamp }
-        if project != other.project { return project < other.project }
-        return uuid < other.uuid
+        if uuid != other.uuid { return uuid < other.uuid }
+        return project < other.project
     }
 }
 
@@ -105,14 +109,12 @@ struct TurnSelection: Sendable {
     init(limit: Int) { self.limit = limit }
 
     mutating func add(_ turn: MatchedTurn) {
-        insert(Group(newest: turn, holders: [turn], members: [Self.memberKey(turn)]))
+        insert(Group(newest: turn, holders: [turn], members: [turn.uuid]))
     }
 
     mutating func merge(_ other: TurnSelection) {
         for groups in other.buckets.values { groups.forEach { insert($0) } }
     }
-
-    private static func memberKey(_ turn: MatchedTurn) -> String { "\(turn.project)/\(turn.uuid)" }
 
     private mutating func insert(_ group: Group) {
         // 先拿出來再放回去：留在字典裡改的話，每次都會複製整個陣列。

@@ -45,6 +45,8 @@ private func isSilent(_ result: LTMProcess.Result) -> Bool { result.code == 0 &&
 @Test("提到過去才提醒，一行；別的 hook 注入的文字與 Claude Code 自己產生的 prompt 不算", arguments: [
     (nil, "上次那個 flock 的決定是什麼", true),
     (nil, "What did we decide last time?", true),
+    (nil, "Last time we picked sqlite, why?", true),
+    (nil, "REMEMBER the flock decision?", true),
     (nil, "幫我改這個函式", false),
     (nil, "Stop hook feedback:\n上次說過", false),
     (nil, "<command-name>上次</command-name>", false),

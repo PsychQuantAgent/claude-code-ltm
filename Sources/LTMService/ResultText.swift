@@ -120,17 +120,19 @@ public enum CoverageText {
         var lines = ["搜了 \(size(coverage.searched))，都在 \(ResultText.singleLine(root.path)) 底下。"]
         if coverage.hasMore { lines.append("還有別的命中沒有列出來：把 \(surface.limit) 調大，或多給一個詞。") }
         if let cut = coverage.cut {
+            // 進到下一秒：寫出來的時間沒有小數，捨去的話，同一秒裡還沒搜的檔就被說成搜過了。
+            let searchedBackTo = Date(timeIntervalSince1970: cut.searchedBackTo.timeIntervalSince1970.rounded(.up))
             lines.append(
-                "⚠ 時間到了，還有 \(size(cut.remaining)) 沒搜完；\(ISO8601DateFormatter().string(from: cut.searchedBackTo)) "
+                "⚠ 時間到了，還有 \(size(cut.remaining)) 沒搜完；\(ISO8601DateFormatter().string(from: searchedBackTo)) "
                     + "之後改過的檔都搜過了。要搜完：\(surface.moreTime)。")
         }
         if !coverage.unreadable.isEmpty {
             let shown = coverage.unreadable.prefix(3).map(ResultText.singleLine).joined(separator: "、")
             let more = coverage.unreadable.count > 3 ? " 等" : ""
-            lines.append("⚠ 有 \(coverage.unreadable.count) 個專案或檔案讀不到，結果可能不完整：\(shown)\(more)")
+            lines.append("⚠ 有 \(coverage.unreadable.count) 個專案或檔案讀不到、或沒有讀完，結果可能不完整：\(shown)\(more)")
         }
-        if coverage.damagedLines > 0 { lines.append("⚠ 有 \(coverage.damagedLines) 行含有查詢的詞，但不是合法的 JSON，沒有算進來。") }
-        if coverage.unusableRecords > 0 { lines.append("⚠ 有 \(coverage.unusableRecords) 則對話含有查詢的詞，但缺少識別碼或時間，沒有算進來。") }
+        if coverage.damagedLines > 0 { lines.append("⚠ 有至少 \(coverage.damagedLines) 行含有查詢的詞，但不是合法的 JSON，沒有算進來。") }
+        if coverage.unusableRecords > 0 { lines.append("⚠ 有至少 \(coverage.unusableRecords) 則對話含有查詢的詞，但缺少識別碼或時間，沒有算進來。") }
 
         var leftOut: [String] = []
         if coverage.subagentsLeftOut.files > 0 {

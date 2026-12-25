@@ -51,7 +51,7 @@ A missing or empty `query`, a `limit` outside its range, an argument of the wron
 
 ### Requirement: The calling conversation is left out unless asked for
 
-The transcript of the conversation that makes the call SHALL be left out by default, because it contains the question itself. The tool SHALL identify it by the tool-use identifier that Claude Code sends with the call, searched for in the most recently written transcripts of the project, however long ago the last write was, and SHALL fall back to `CLAUDE_CODE_SESSION_ID`. The answer SHALL name the session that was left out. When neither identifies a session, nothing SHALL be left out.
+The transcript of the conversation that makes the call SHALL be left out by default, because it contains the question itself. The tool SHALL identify it by the tool-use identifier that Claude Code sends with the call, searched for in the most recently written transcripts of the project, however long ago the last write was and however many subagents have written since; when the working directory maps to no project, in those of all projects, and SHALL fall back to `CLAUDE_CODE_SESSION_ID`. The answer SHALL name the session that was left out. When neither identifies a session, nothing SHALL be left out.
 
 #### Scenario: The question does not find itself
 

@@ -31,3 +31,13 @@ func looksAtTheTailOnly() throws {
     #expect(CallingSession.find(toolUseID: "toolu_last", project: "P", corpusRoot: corpus.root) == "long")
     #expect(CallingSession.find(toolUseID: "toolu_first", project: "P", corpusRoot: corpus.root) == nil)
 }
+
+@Test("正在進行的對話之後又有很多檔被寫過，仍然認得出來")
+func findsTheCallerBehindManyNewerFiles() throws {
+    let corpus = try C()
+    let call = C.assistant([["type": "tool_use", "id": "toolu_call", "name": "x", "input": [:]]])
+    try corpus.write([call], to: "P/main.jsonl", modified: C.day(0))
+    for n in 0..<150 { try corpus.write([C.user("x")], to: "P/main/subagents/agent-\(n).jsonl", modified: C.day(1)) }
+    for n in 0..<30 { try corpus.write([C.user("x")], to: "P/other-\(n).jsonl", modified: C.day(1)) }
+    #expect(CallingSession.find(toolUseID: "toolu_call", project: "P", corpusRoot: corpus.root) == "main")
+}

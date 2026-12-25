@@ -7,6 +7,12 @@ public enum SearchScope: Sendable, Equatable {
     case allProjects
 }
 
+/// 檔案系統裡的同一個檔，不論從哪個路徑看到。
+struct FileIdentity: Sendable, Hashable {
+    let device: Int32
+    let inode: UInt64
+}
+
 /// 語料裡的一個對話檔。
 struct TranscriptFile: Sendable, Equatable {
     let project: String
@@ -15,6 +21,7 @@ struct TranscriptFile: Sendable, Equatable {
     let path: String
     let size: Int
     let modified: Date
+    let identity: FileIdentity
 
     /// Claude Code 把 subagent 的對話存在名為 `subagents` 的目錄底下。
     var isSubagent: Bool { key.split(separator: "/").dropFirst().dropLast().contains("subagents") }
@@ -78,11 +85,13 @@ struct TranscriptFiles: Sendable {
         return names
     }
 
-    /// 搬到別處再連回來的 project 也算，所以符號連結要看它指到什麼。
+    /// 搬到別處再連回來的 project 也算，所以符號連結要看它指到什麼。連不到的也列進來：之後列舉它會失敗，而那要說
+    /// 出來，不能當成沒有這個 project。
     private func isDirectory(_ type: UInt8, named name: String) -> Bool {
         guard type == DT_LNK || type == DT_UNKNOWN else { return type == DT_DIR }
         var info = stat()
-        return stat(corpusRoot.path + "/" + name, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+        guard stat(corpusRoot.path + "/" + name, &info) == 0 else { return type == DT_LNK }
+        return info.st_mode & S_IFMT == S_IFDIR
     }
 
     func list(_ scope: SearchScope) throws -> TranscriptListing {
@@ -129,26 +138,32 @@ struct TranscriptFiles: Sendable {
             case FTS_D where entry.pointee.fts_level > 0 && Self.firstByte(ofNameIn: entry) == UInt8(ascii: "."):
                 fts_set(tree, entry, FTS_SKIP)
             case FTS_F, FTS_SL, FTS_SLNONE:
-                let path = String(cString: entry.pointee.fts_path)
-                guard Self.firstByte(ofNameIn: entry) != UInt8(ascii: ".") else { continue }
-                var info = stat()
-                guard path.hasSuffix(".jsonl") else {
-                    // 裡面的資料夾連結不跟（可能繞成一圈），但要說沒搜到它。
-                    if kind == FTS_SL, stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { complete = false }
-                    continue
-                }
-                // 只讀一般檔案（跟著符號連結走一次）：打開一個沒有寫端的 fifo 會永遠停在那裡。
-                guard stat(path, &info) == 0 else {
+                guard entry.pointee.fts_level > 0 else {
+                    // project 本身是一個連不到的連結。
                     complete = false
                     continue
                 }
-                guard info.st_mode & S_IFMT == S_IFREG else { continue }
+                let path = String(cString: entry.pointee.fts_path)
+                guard Self.firstByte(ofNameIn: entry) != UInt8(ascii: ".") else { continue }
+                // `memory` 是 Claude Code 放筆記的資料夾，不是對話；worktree 之間會用連結共用它。
+                if kind == FTS_SL, path.hasSuffix("/memory") { continue }
+                let isTranscript = path.hasSuffix(".jsonl")
+                guard isTranscript || kind != FTS_F else { continue }
+                var info = stat()
+                // 跟著符號連結走一次。指不到東西的、指到資料夾的（不跟，可能繞成一圈）都可能藏著對話，所以要說出來。
+                guard stat(path, &info) == 0, info.st_mode & S_IFMT != S_IFDIR else {
+                    complete = false
+                    continue
+                }
+                // 只讀一般檔案：打開一個沒有寫端的 fifo 會永遠停在那裡。
+                guard isTranscript, info.st_mode & S_IFMT == S_IFREG else { continue }
                 files.append(
                     TranscriptFile(
                         project: project, key: project + path.dropFirst(root.count), path: path, size: Int(info.st_size),
                         modified: Date(
                             timeIntervalSince1970: Double(info.st_mtimespec.tv_sec)
-                                + Double(info.st_mtimespec.tv_nsec) / 1e9)))
+                                + Double(info.st_mtimespec.tv_nsec) / 1e9),
+                        identity: FileIdentity(device: info.st_dev, inode: info.st_ino)))
             default: continue
             }
         }

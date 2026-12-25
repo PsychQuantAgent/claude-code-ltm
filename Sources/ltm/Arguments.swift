@@ -54,6 +54,8 @@ struct Arguments {
 
 enum Output {
     static func error(_ message: String) {
+        // `print` 有緩衝，這裡沒有。兩者接到同一個地方時（`2>&1`），不先送出去，這一行就會插進原文中間。
+        fflush(stdout)
         // `try?`：診斷訊息沒有能力殺掉行程（#50）。
         try? FileHandle.standardError.write(contentsOf: Data((message + "\n").utf8))
     }

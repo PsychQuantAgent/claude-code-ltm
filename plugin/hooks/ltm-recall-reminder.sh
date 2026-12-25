@@ -31,7 +31,8 @@ if [ ! -f "$CUE_FILE" ] || [ ! -r "$CUE_FILE" ]; then
 fi
 CUES=$(grep -vE '^[[:space:]]*(#|$)' "$CUE_FILE")
 [ -n "$CUES" ] || finish miss
-has_cue() { printf '%s' "$1" | LC_ALL=C grep -Eq -e "$CUES"; }
+# 英文不分大小寫：線索常在句首。
+has_cue() { printf '%s' "$1" | LC_ALL=C grep -Eiq -e "$CUES"; }
 
 # 先對整份輸入比對：大多數 prompt 到這裡就結束，不必啟動 python。
 has_cue "$INPUT" || finish miss

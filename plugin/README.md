@@ -16,6 +16,9 @@ claude plugin install ltm@claude-code-ltm
 `ltm` 由 wrapper 在第一次啟動 MCP server 時從 GitHub Release 下載到 `~/bin/`（Developer ID 簽章 + notarized）。
 沒有別的準備工作：不建索引，第一次查詢就是完整結果。
 
+> 這份說明對應 `main`，**還沒發布**。目前的 release v0.6.0 仍是索引版；裝 v0.6.0 請看
+> [該版的說明](https://github.com/PsychQuantAgent/claude-code-ltm/blob/v0.6.0/plugin/README.md)。
+
 **檢查一件事：對話檔留多久。** Claude Code 會刪除超過 `cleanupPeriodDays` 天的逐字稿，預設 30 天。ltm 不另外存複本，
 檔案刪了就找不到。想留久一點，在 `~/.claude/settings.json` 調高它，例如 `"cleanupPeriodDays": 3650`。
 
@@ -60,7 +63,7 @@ claude plugin install ltm@claude-code-ltm
 ```
 
 **檢索負責導航，不負責當答案。** 段落是逐字的原文，兩側有截掉就標明；需要完整脈絡就照指標去讀
-`~/.claude/projects/` 底下那個檔。
+那個檔，它在回應裡「都在 … 底下」說的那個目錄。
 
 `sessions` 是**集合**：session resume 會把同一則 turn 複製進新檔案，所以那裡可能有
 好幾個 id。它們是等價的來源，**沒有哪一個是代表**。
@@ -82,7 +85,8 @@ claude plugin install ltm@claude-code-ltm
 
 ## 隱私
 
-搜尋就是讀本機的檔案。**沒有 API key、沒有雲端依賴，不開任何對外連線。**
+搜尋就是讀本機的檔案。**沒有 API key、沒有雲端依賴，搜尋不開任何對外連線。** 唯一的連線是 wrapper 從 GitHub Release
+下載 `ltm`：第一次啟動時，以及 plugin 更新之後。
 
 但那不等於「資料留在這裡」：這個工具的用途就是把找到的原文送進呼叫端的 context，
 而那段原文之後往哪去，取決於那個 client 與模型，不是這個 plugin 能保證的事。語料含
