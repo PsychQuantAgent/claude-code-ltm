@@ -237,6 +237,7 @@ func refusesAMemoryRootLinkedIntoTheCorpus() throws {
     #expect(result.code == 5 && result.err.contains("唯讀語料"))
 }
 
+// spectra-scenario: ltm-cli / Inspection does not write
 @Test("ltm memory 只印行號與計數，不印任何紀錄內容")
 func memoryCommandPrintsLineNumbersNeverContent() throws {
     let workspace = try workspace("zebra")
