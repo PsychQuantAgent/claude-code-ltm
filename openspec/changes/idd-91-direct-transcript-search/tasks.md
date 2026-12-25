@@ -44,5 +44,5 @@ Every Example of the specs has one test that carries the marker `spectra-scenari
 
 ## 7. Whole-change checks
 
-- [ ] 7.1 `swift test` passes from a clean build directory.
-- [ ] 7.2 A review by readers who did not write the code finds no unresolved blocking defect, and each fixed one has a test that failed before the fix.
+- [x] 7.1 `swift test` passes from a clean build directory.
+- [x] 7.2 A review by readers who did not write the code finds no unresolved blocking defect, and each fixed one has a test that failed before the fix.
