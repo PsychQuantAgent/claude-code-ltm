@@ -13,17 +13,22 @@ public enum CallingSession {
     static let recentFiles = 100
     static let tailBytes = 4 << 20
 
-    /// - Parameter project: `nil` 是不知道在哪個 project，那就全部找。
-    public static func find(toolUseID: String, project: String?, corpusRoot: URL) -> String? {
+    /// - Parameters:
+    ///   - project: `nil` 是不知道在哪個 project，那就全部找。
+    ///   - shouldStop: 每讀一個檔之前問一次；回 `true` 就放棄，當作認不出來。
+    public static func find(
+        toolUseID: String, project: String?, corpusRoot: URL, shouldStop: () -> Bool = { false }
+    ) -> String? {
         guard !toolUseID.isEmpty,
             let listing = try? TranscriptFiles(corpusRoot: corpusRoot).list(project.map { .project($0) } ?? .allProjects)
         else { return nil }
         let needle = ByteNeedle(toolUseID.utf8.map { ($0, false) })
-        // 都由新到舊。對話在前：呼叫工具的多半是它。
-        let candidates = [false, true].flatMap { isSubagent in
-            listing.files.lazy.filter { $0.isSubagent == isSubagent }.prefix(recentFiles)
-        }
-        for file in candidates {
+        var room = [false: recentFiles, true: recentFiles]
+        // 由新到舊。
+        for file in listing.files {
+            guard room[file.isSubagent, default: 0] > 0 else { continue }
+            room[file.isSubagent]! -= 1
+            guard !shouldStop() else { return nil }
             let length = min(file.size, tailBytes)
             guard length > 0,
                 let tail = LineScanner.readLine(

@@ -97,23 +97,24 @@ public struct SearchQuery: Sendable, Equatable {
         self.terms = terms
     }
 
+    /// 逐 scalar 走：以字走的話，空白後面的組合符號會跟空白算成同一個字，一起被丟掉。
     private static func words(in text: String) -> [String] {
         var words: [String] = []
-        var rest = Substring(text)
+        var rest = Substring(text).unicodeScalars
         while true {
-            rest = rest.drop(while: \.isWhitespace)
+            rest = rest.drop(while: \.properties.isWhitespace)
             guard let first = rest.first else { return words }
             if first == "\"" {
                 let body = rest.dropFirst()
                 if let end = body.firstIndex(of: "\"") {
                     let phrase = body[..<end]
-                    if !phrase.allSatisfy(\.isWhitespace) { words.append(String(phrase)) }
+                    if !phrase.allSatisfy(\.properties.isWhitespace) { words.append(String(phrase)) }
                     rest = body[body.index(after: end)...]
                     continue
                 }
                 // 沒有收尾的引號當成普通字元。
             }
-            let word = rest.prefix { !$0.isWhitespace }
+            let word = rest.prefix { !$0.properties.isWhitespace }
             words.append(String(word))
             rest = rest[word.endIndex...]
         }

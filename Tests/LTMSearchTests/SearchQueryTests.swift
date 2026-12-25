@@ -76,3 +76,9 @@ func refusesATermThatDoesNotFitAPassage() throws {
 func keepsTermsThatOnlyOverlap(text: String, count: Int) throws {
     #expect(try SearchQuery(parsing: text).terms.count == count)
 }
+
+@Test("詞以組合符號開頭時，那個符號不會跟著前面的空白一起不見")
+func keepsALeadingCombiningMark() throws {
+    let terms = try SearchQuery(parsing: "zzz \u{301}flock \"a \u{301}b\"").terms
+    #expect(terms.map { Array($0.text.unicodeScalars) } == ["zzz", "\u{301}flock", "a \u{301}b"].map { Array($0.unicodeScalars) })
+}

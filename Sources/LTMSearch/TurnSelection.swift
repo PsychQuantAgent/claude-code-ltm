@@ -76,14 +76,15 @@ struct MatchedTurn: Sendable {
     /// 對話檔可以整份出現在兩個 project 底下，所以只看 uuid。只在文字也相同時才問。
     func isSameTurn(as other: MatchedTurn) -> Bool { uuid == other.uuid }
 
-    /// 同一種詞組合裡的先後：新的在前，再依 uuid 與 project。這是全序，結果因此不受執行緒數影響。
+    /// 同一種詞組合裡的先後：新的在前，再依 uuid、project 與在哪個檔的哪裡。這是全序，結果因此不受執行緒數影響。
     ///
     /// uuid 要在 project 之前：副本可以在不同的 project 底下，反過來比的話，同一則 turn 的兩個副本會落在別的 turn
     /// 兩側，留下哪些副本就看讀檔的先後。
     func precedes(_ other: MatchedTurn) -> Bool {
         if timestamp != other.timestamp { return timestamp > other.timestamp }
         if uuid != other.uuid { return uuid < other.uuid }
-        return project < other.project
+        if project != other.project { return project < other.project }
+        return (location.file, location.offset) < (other.location.file, other.location.offset)
     }
 }
 
@@ -97,7 +98,8 @@ struct TurnSelection: Sendable {
         var newest: MatchedTurn
         /// 含有代表那一則 turn 的每一行（resume 會把同一則 turn 複製到好幾個檔）。
         var holders: [MatchedTurn]
-        /// 這一群裡看過哪些 turn。只記到上限為止，所以由它得出的「另有幾則」是下界。
+        /// 這一群裡看過哪些 turn。只記到上限為止，而且一群被擠出去再回來時從頭數，所以由它得出的「另有幾則」是下界，
+    /// 每次查也可能不同。
         var members: Set<String>
     }
 

@@ -92,7 +92,12 @@ func reportsTurnsWithoutAPointer(line: String) {
     #expect(read(line) == .unusable([TurnPiece(origin: nil, text: "x")]))
 }
 
-@Test("不是 JSON、或不是物件", arguments: ["", "{", "[1]", "null", #"{"type":"user""#])
+@Test("是 JSON 但不是物件：不是一則紀錄，也不是損壞", arguments: ["[1]", "null", "3", #""flock""#])
+func ignoresOtherJSON(line: String) {
+    #expect(read(line) == .nothingToSearch)
+}
+
+@Test("不是 JSON", arguments: ["", "{", "flock", #"{"type":"user""#])
 func reportsBrokenJSON(line: String) {
     #expect(read(line) == .invalidJSON)
 }

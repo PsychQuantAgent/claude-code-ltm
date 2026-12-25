@@ -124,18 +124,18 @@ public struct TranscriptSearch: Sendable {
         var targets: [TranscriptFile] = []
         var excluded: Set<String> = []
         // 同一個檔可以從兩個路徑看到（連結）；搜一次、數一次。
-        var (searchedOnce, leftOutOnce): (Set<FileIdentity>, Set<FileIdentity>) = ([], [])
+        var once: Set<FileIdentity> = []
+        var subagents: [TranscriptFile] = []
         for file in listing.files {
             if request.excludedSessions.contains(file.sessionName) {
                 excluded.insert(file.sessionName)
             } else if file.isSubagent, !request.includeSubagents {
-                if leftOutOnce.insert(file.identity).inserted { coverage.subagentsLeftOut.add(file) }
-            } else if searchedOnce.insert(file.identity).inserted {
+                subagents.append(file)
+            } else if once.insert(file.identity).inserted {
                 targets.append(file)
             }
         }
-        // 只說真的有、而且真的跳過的。打錯的識別碼什麼都沒排除，說成排除了就是騙人。
-        coverage.excludedSessions = excluded.sorted()
+        for file in subagents where once.insert(file.identity).inserted { coverage.subagentsLeftOut.add(file) }
 
         // 多留一名：這樣才知道後面還有沒有。
         var internalRequest = request
@@ -180,6 +180,8 @@ public struct TranscriptSearch: Sendable {
         var unreadable = Set(shared.unreadable)
         coverage.damagedLines = total.damagedLines
         coverage.unusableRecords = total.unusableRecords
+        // 只說真的有、而且真的跳過的。打錯的識別碼什麼都沒排除，說成排除了就是騙人。
+        coverage.excludedSessions = excluded.union(total.excludedHere).sorted()
         let unfinished = Set(segments.indices.filter { !shared.isFinished($0) }.map { segments[$0].file })
         var remaining = FileTally()
         for (index, file) in targets.enumerated() {
@@ -232,7 +234,8 @@ public struct TranscriptSearch: Sendable {
     /// 回到檔案把那一行讀出來。掃描時不留文字，所以記憶體不隨命中數成長。
     private func load(_ ranked: Ranked, from targets: [TranscriptFile], query: SearchQuery) -> ScoredTurn? {
         let newest = ranked.group.newest
-        for holder in ranked.group.holders {
+        // 副本可以只差在空白，所以從固定的那一個開始，段落才不會每次不同。
+        for holder in ranked.group.holders.sorted(by: { $0.precedes($1) }) {
             // 檔案在這期間被改寫的話，內容會對不上；換下一個持有者，都對不上就不回傳這一筆。
             guard let line = LineScanner.readLine(path: targets[holder.location.file].path, at: holder.location),
                 case .turn(let turn) = TurnReader.read(line), turn.uuid == newest.uuid
@@ -261,6 +264,8 @@ final class SegmentScan: @unchecked Sendable {
     private(set) var damagedLines = 0
     private(set) var unusableRecords = 0
     private(set) var parsedLines = 0
+    /// 在別的檔裡遇到、因為被排除而沒有算進來的 session。
+    private(set) var excludedHere: Set<String> = []
 
     init(request: SearchRequest, floor: MatchFloor) {
         query = request.query
@@ -277,6 +282,7 @@ final class SegmentScan: @unchecked Sendable {
         damagedLines += other.damagedLines
         unusableRecords += other.unusableRecords
         parsedLines += other.parsedLines
+        excludedHere.formUnion(other.excludedHere)
     }
 
     func run(
@@ -346,7 +352,10 @@ final class SegmentScan: @unchecked Sendable {
         case .unusable(let pieces):
             if matchedTerms(in: pieces) != 0 { unusableRecords += 1 }
         case .turn(let turn):
-            guard !excludedSessions.contains(turn.sessionID) else { return }
+            guard !excludedSessions.contains(turn.sessionID) else {
+                excludedHere.insert(turn.sessionID)
+                return
+            }
             let terms = matchedTerms(in: turn.pieces)
             guard terms != 0 else { return }
             // 文字不代表整則內容時，只有同一則 turn 的副本算相同。

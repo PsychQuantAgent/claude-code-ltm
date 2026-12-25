@@ -40,4 +40,8 @@ func findsTheCallerBehindManyNewerFiles() throws {
     for n in 0..<150 { try corpus.write([C.user("x")], to: "P/main/subagents/agent-\(n).jsonl", modified: C.day(1)) }
     for n in 0..<30 { try corpus.write([C.user("x")], to: "P/other-\(n).jsonl", modified: C.day(1)) }
     #expect(CallingSession.find(toolUseID: "toolu_call", project: "P", corpusRoot: corpus.root) == "main")
+    // 被叫停就放棄，不把剩下的檔讀完。
+    var asked = 0
+    #expect(CallingSession.find(toolUseID: "toolu_call", project: "P", corpusRoot: corpus.root) { asked += 1; return asked > 3 } == nil)
+    #expect(asked == 4)
 }

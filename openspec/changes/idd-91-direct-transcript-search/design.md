@@ -43,7 +43,7 @@ Each file is read in blocks of 1 MiB with `pread` into a buffer owned by the wor
 
 - Band = number of query terms − number of terms the turn contains. It needs no calibration and expresses property 3 of the LTM analogy: several cues pointing at one memory.
 - Base score = Σ ln(M / dfᵢ) over the matched terms, where dfᵢ is the number of lines whose raw text contains term i in this scan and M the number of lines that contain any term. Counting raw lines instead of decoded turns keeps the count exact when a line is not parsed (D4). Within a band every candidate matches the same number of terms, so M cancels and no corpus statistic is needed.
-- Ties are ordered by time, newest first, then by turn identifier and project so the order is total. The identifier comes first because copies of one turn can lie under two projects; the other way round, which copies are kept would depend on the order the files are read.
+- Ties are ordered by time, newest first, then by turn identifier, project and place in the files so the order is total. The identifier comes first because copies of one turn can lie under two projects; the other way round, which copies are kept would depend on the order the files are read.
 
 Turns that match the same terms have the same base score. `conservative` may therefore reorder them by usage history, and `human-like` may move them within the band, exactly as the seam already allows.
 
@@ -61,7 +61,7 @@ A line whose raw bytes contain c terms can match at most c terms after decoding.
 
 ### D6. The calling conversation is left out by default and named
 
-The user's question is in the newest transcript, contains the query terms, and would rank first every time. Claude Code passes the identifier of the call in `_meta["claudecode/toolUseId"]`. The tool looks for that identifier in the last 4 MiB of the project's 100 most recently changed conversations and then of its 100 most recently changed subagent transcripts, without a limit on their age, because a call can wait a long time for the user's permission; the file that contains it is the calling conversation. When there is no match it falls back to `CLAUDE_CODE_SESSION_ID`, which goes stale after `/clear` because a stdio server keeps the value it was started with. The response names the excluded session and says how to include it, so a wrong guess is visible and one call away from being corrected. This matters after compaction, when the model may need the start of its own conversation.
+The user's question is in the newest transcript, contains the query terms, and would rank first every time. Claude Code passes the identifier of the call in `_meta["claudecode/toolUseId"]`. The tool looks for that identifier in the last 4 MiB of the project's 100 most recently changed conversations and its 100 most recently changed subagent transcripts, newest first, without a limit on their age, and gives up after half of the call's time, because a call can wait a long time for the user's permission; the file that contains it is the calling conversation. When there is no match it falls back to `CLAUDE_CODE_SESSION_ID`, which goes stale after `/clear` because a stdio server keeps the value it was started with. The response names the excluded session and says how to include it, so a wrong guess is visible and one call away from being corrected. This matters after compaction, when the model may need the start of its own conversation.
 
 ### D7. Newest files first; a deadline returns what was found
 

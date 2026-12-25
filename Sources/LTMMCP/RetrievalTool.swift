@@ -91,6 +91,7 @@ public enum RetrievalTool {
     private static func answer(
         _ call: MCPCall, _ configuration: Configuration, _ firstAnswer: FirstOnly
     ) throws -> String {
+        let started = Date()
         let arguments = try Arguments(call.arguments)
         let root = configuration.corpusRoot
         let project = LTMService.projectName(forWorkingDirectory: configuration.workingDirectory, corpusRoot: root)
@@ -101,12 +102,17 @@ public enum RetrievalTool {
             query: arguments.query, scope: arguments.allProjects ? .allProjects : .project(project ?? ""),
             limit: arguments.limit)
         request.includeSubagents = arguments.includeSubagents
-        request.timeLimit = TimeInterval(configuration.searchSeconds)
         request.isCancelled = call.isCancelled
         if !arguments.includeCurrentSession {
-            let caller = call.toolUseID.flatMap { CallingSession.find(toolUseID: $0, project: project, corpusRoot: root) }
+            // 認出目前這段對話也要讀檔，所以算在同一個時間裡，最多用掉一半。
+            let caller = call.toolUseID.flatMap { id in
+                CallingSession.find(toolUseID: id, project: project, corpusRoot: root) {
+                    call.isCancelled() || -started.timeIntervalSinceNow >= Double(configuration.searchSeconds) / 2
+                }
+            }
             request.excludedSessions = Set([caller ?? configuration.fallbackSession].compactMap { $0 })
         }
+        request.timeLimit = Double(configuration.searchSeconds) + started.timeIntervalSinceNow
         let outcome = try LTMService(corpusRoot: root).query(request)
         return render(outcome, root: root, notes: configuration.notes + [firstAnswer.take()].compactMap { $0 })
     }

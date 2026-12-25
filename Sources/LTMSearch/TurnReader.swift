@@ -40,11 +40,10 @@ enum TurnReading: Sendable, Equatable {
 /// 什麼算「可以搜的文字」只在這裡決定。語料是外來資料，任何不合預期的紀錄都回一個值，絕不 trap。
 enum TurnReader {
     static func read(_ line: Data) -> TurnReading {
-        if let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { return read(object) }
-        guard let repaired = replacingLoneSurrogates(in: line),
-            let object = (try? JSONSerialization.jsonObject(with: repaired)) as? [String: Any]
-        else { return .invalidJSON }
-        return read(object)
+        func parse(_ data: Data) -> Any? { try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) }
+        guard let value = parse(line) ?? replacingLoneSurrogates(in: line).flatMap(parse) else { return .invalidJSON }
+        // 合法但不是物件的（`null`、`[1]`）不是一則紀錄。
+        return (value as? [String: Any]).map(read) ?? .nothingToSearch
     }
 
     /// 把落單的 `\uD800`–`\uDFFF` 換成 `\uFFFD`；沒有的話回 `nil`。

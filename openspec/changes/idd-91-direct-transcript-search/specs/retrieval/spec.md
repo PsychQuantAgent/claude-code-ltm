@@ -104,7 +104,7 @@ A result SHALL come only from a record whose top-level `type` is `user` or `assi
 
 ### Requirement: The relevance band is the number of query terms a turn lacks
 
-The band of a result SHALL be the number of query terms minus the number of distinct terms its text contains, so band 0 holds the turns that contain every term. Its base score SHALL be the sum of `ln(M / df)` over the terms it contains, where `df` is the number of lines in the searched files whose raw text contains the term and `M` the number of lines that contain at least one term. Results SHALL be ordered by band, then by base score, highest first, then by timestamp, newest first, then by turn identifier and project. Neither rule takes a configured parameter.
+The band of a result SHALL be the number of query terms minus the number of distinct terms its text contains, so band 0 holds the turns that contain every term. Its base score SHALL be the sum of `ln(M / df)` over the terms it contains, where `df` is the number of lines in the searched files whose raw text contains the term and `M` the number of lines that contain at least one term. Results SHALL be ordered by band, then by base score, highest first, then by timestamp, newest first, then by turn identifier, project, and place in the files. Neither rule takes a configured parameter.
 
 #### Scenario: More terms outrank rarer terms, and rarer terms outrank newer turns
 
@@ -153,7 +153,7 @@ The text returned with a result SHALL be one contiguous passage of the searchabl
 
 ### Requirement: Copies and repeated text take one result slot
 
-A turn that several searched files contain SHALL be one result carrying the session identifiers and the paths of all of them, also when the files lie under different projects; its `project` is then the first of them by name. A file that is reached through more than one path SHALL be searched and counted once. Turns of any project in scope that match the same terms and whose text is identical apart from white space SHALL be one result, the newest of them, with the number of others found; the number SHALL be presented as a lower bound. A turn whose searchable text does not show all of a tool call, because a field was cut or a field outside the seven exists, SHALL NOT be merged with another turn: equal excerpts do not make equal calls.
+A turn that several searched files contain SHALL be one result carrying the session identifiers and the paths of all of them, also when the files lie under different projects; its `project` is then the first of them by name. A file that is reached through more than one path SHALL be searched and counted once. Turns of any project in scope that match the same terms and whose text is identical apart from white space SHALL be one result, the newest of them, with the number of others found; the number SHALL be presented as a lower bound, and MAY differ between runs of the same query. A turn whose searchable text does not show all of a tool call, because a field was cut or a field outside the seven exists, SHALL NOT be merged with another turn: equal excerpts do not make equal calls.
 
 #### Scenario: A template does not fill the result list
 

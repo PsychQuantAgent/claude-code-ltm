@@ -454,3 +454,30 @@ func searchesALinkedFileOnce() throws {
     let outcome = try run(corpus, "zebra", scope: .allProjects)
     #expect(outcome.coverage.searched.files == 1 && outcome.turns.count == 1 && outcome.turns.first?.repeats == 0)
 }
+
+@Test("同一則 turn 的副本連時間都相同、只有空白不同：哪一次查都是同一個答案")
+func theAnswerDoesNotDependOnTiming() throws {
+    let corpus = try SyntheticCorpus()
+    let texts = ["zebra 一", "zebra  一", "zebra\n一", "zebra 二", "zebra  二"]
+    for (n, text) in texts.enumerated() { try corpus.write([C.user(text, id: "same")], to: "P/S\(n).jsonl", modified: C.day(0)) }
+    let answers = try (0..<60).map { _ in try run(corpus, "zebra", workers: 8).turns.map { "\($0.passage.text)｜\($0.sources)" } }
+    #expect(Set(answers).count == 1, "\(Set(answers))")
+    #expect(answers.first?.count == 2)
+}
+
+@Test("同一個檔有一條路徑在 subagents 底下：搜過就不再說沒搜")
+func aSearchedFileIsNotAlsoLeftOut() throws {
+    let corpus = try SyntheticCorpus()
+    let agent = try corpus.write([C.user("zebra")], to: "P/S1/subagents/agent-1.jsonl")
+    try FileManager.default.createSymbolicLink(atPath: corpus.root.appendingPathComponent("P/linked.jsonl").path, withDestinationPath: agent.path)
+    let coverage = try run(corpus, "zebra").coverage
+    #expect(coverage.searched.files == 1 && coverage.subagentsLeftOut.files == 0)
+}
+
+@Test("別的檔裡被排除的 session 的紀錄沒有算進來，要說出來")
+func namesASessionLeftOutOfAnotherFile() throws {
+    let corpus = try SyntheticCorpus()
+    try corpus.write([C.user("zebra", id: "a", session: "S"), C.user("zebra 二", id: "b", session: "T")], to: "P/T.jsonl")
+    let outcome = try run(corpus, "zebra") { $0.excludedSessions = ["S"] }
+    #expect(outcome.turns.map(\.uuid) == ["b"] && outcome.coverage.excludedSessions == ["S"])
+}
