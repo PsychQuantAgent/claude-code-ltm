@@ -444,3 +444,31 @@ func aComparisonWithNoCandidatesRecordsNothing() throws {
         !FileManager.default.fileExists(atPath: workspace.recordsURL.path),
         "沒有東西被呈現，就不該有呈現紀錄——那種列會用『沒有起始邊』稀釋 startingSides 的分母")
 }
+
+@Test("ltm mark --pinned 寫入一則帶隨機 note reference 的 pinned 事件，而不是拋出 pinRequiresNoteReference")
+func markPinnedWritesEventWithNoteReference() throws {
+    let workspace = try Workspace.make()
+    defer { workspace.cleanup() }
+    try workspace.writeSession(texts: ["記憶策略可插拔", "檢索基線量測", "第三段內容", "第四段內容"])
+    let service = try workspace.comparisonService()
+    try service.build()
+
+    let outcome = try service.compare(
+        text: "內容", limit: 20, scope: .allProjects, a: comparisonPair.a, b: comparisonPair.b)
+    try #require(!outcome.hits.isEmpty)
+    let presentation = outcome.record.id
+    let expectedAnchor = outcome.record.attribution[0].anchor
+
+    // 修改前這一行就拋 pinRequiresNoteReference（mark 對每種事件都傳 noteRef: nil）。
+    let anchor = try service.mark(presentation: presentation, rank: 1, kind: .pinned)
+    #expect(anchor == expectedAnchor)
+
+    // 從檔案讀回來，確認落地的那一筆帶 note reference。
+    let pinned = try FileEventStore(url: workspace.eventsURL).allEvents()
+        .filter { $0.kind == .pinned }
+    #expect(pinned.count == 1)
+    let event = try #require(pinned.first)
+    #expect(event.noteRef != nil, "pinned 事件必須帶 note reference")
+    #expect(event.anchor == expectedAnchor)
+    #expect(event.presentation == presentation)
+}

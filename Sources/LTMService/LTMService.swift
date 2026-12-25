@@ -1102,10 +1102,14 @@ public struct LTMService {
         // 那時用保留值（`interleaved`），與呈現當下寫 `shown` 的那一則一致。
         let policy = record.credit(for: anchor) ?? .interleaved
 
+        // `pinned` 必須帶 note reference（`Event.init` 規定）。與 `Event.pin()` 一樣在
+        // 這裡生成隨機 ref；note 原文不經過這一層，所以 mark 不接受任何 note 內容。
+        let noteRef: NoteReference? = kind == .pinned ? .random() : nil
+
         try eventStore.append(
             Event(
                 kind: kind, anchor: anchor, timestamp: now, generation: record.generation,
-                policy: policy, noteRef: nil, presentation: presentation))
+                policy: policy, noteRef: noteRef, presentation: presentation))
         return anchor
     }
 
