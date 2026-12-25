@@ -36,9 +36,9 @@ Every Example of the specs has one test that carries the marker `spectra-scenari
 
 ## 6. Documents and measurement
 
-- [ ] 6.1 `CLAUDE.md`, the rules, `README.md`, the plugin documents and `docs/latency-budget.md` describe direct reading, contain no instruction to build an index, and tell users to raise `cleanupPeriodDays`; verified by content review and a search for `ltm build`, `vectors.bin` and `index.sqlite3`.
-- [ ] 6.2 `docs/measurements/2026-12-25-direct-transcript-search.md` records wall time, CPU time and peak footprint for the default scope and for all projects, the load of the machine, and the check for escaped non-ASCII text, produced by a committed tool that prints counts only; verified by running the tool and reviewing the record.
-- [ ] 6.3 `CHANGELOG.md` lists the breaking changes under an unreleased heading; verified by content review.
+- [x] 6.1 `CLAUDE.md`, the rules, `README.md`, the plugin documents and `docs/latency-budget.md` describe direct reading, contain no instruction to build an index, and tell users to raise `cleanupPeriodDays`; verified by content review and a search for `ltm build`, `vectors.bin` and `index.sqlite3`.
+- [x] 6.2 `docs/measurements/2026-12-25-direct-transcript-search.md` records wall time, CPU time and peak footprint for the default scope and for all projects, the load of the machine, and the check for escaped non-ASCII text, produced by a committed tool that prints counts only; verified by running the tool and reviewing the record.
+- [x] 6.3 `CHANGELOG.md` lists the breaking changes under an unreleased heading; verified by content review.
 
 ## 7. Whole-change checks
 

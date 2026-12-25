@@ -153,7 +153,8 @@ query 算出、原文隨即丟棄，與「LLM 提取只能用於 routing」是�
   寫成 `\uXXXX` 的行，第一步就看不到。Claude Code 的寫法不跳脫中文；`measure-search --escapes` 可以重數。
 - **project 目錄名不是「把 `/` 換成 `-`」**。每個 ASCII 英數以外的 UTF-16 unit 都換成 `-`，超過 200 個就截斷、
   再加 `-` 與雜湊。只換 `/` 的話，路徑含 `_`、`.`、空白或中文的專案會找不到自己，而那看起來像「沒有命中」。
-  雜湊的算法不知道，所以截斷的名字用前 200 個字元找，剛好一個才算數。
+  雜湊的算法不知道，而前 200 個字元相同的可能是別的專案，所以截斷的名字要看對話檔裡記的工作目錄（`cwd`）才認
+  （`ProjectDirectory`）。
 - **`NSHomeDirectory()` 不看 `HOME`，看 `CFFIXED_USER_HOME`**。測試的子行程只設 `HOME` 時，合成的事件會寫進真實的
   `~/.claude-ltm/memory/`，而且測試照樣全綠（#91 踩過）。隔離家目錄兩個都要設，`LTMWorkspace.environment` 已經這樣做。
 - **hook 在使用者的專案目錄裡執行**。`python3 -c` 會先載入那裡的 `json.py`；一律 `python3 -I`。
