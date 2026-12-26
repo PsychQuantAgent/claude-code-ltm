@@ -5,8 +5,8 @@ description: Use when claude-code-ltm does not work or finds nothing — the use
 
 # 讓 claude-code-ltm 可用
 
-> 這份說明是給 0.6.0 之後的版本。`~/bin/.ltm.version` 寫著 `0.6.0` 的話，裝到的還是索引版，請看
-> [該版的說明](https://github.com/PsychQuantAgent/claude-code-ltm/blob/v0.6.0/plugin/README.md)。
+> 這份說明是給 0.7.0 以後的版本。`~/bin/.ltm.version` 寫著 `0.6.0` 或更早的話，裝到的還是索引版：更新 plugin 之後重開
+> Claude Code，wrapper 會下載新版。
 
 **不需要準備。** 沒有索引要建：每次查詢直接讀 `~/.claude/projects/` 的原始對話檔，裝好就能查。
 `ltm build` 已經拿掉，跑它只會得到一句說明。
@@ -24,7 +24,7 @@ ltm query 關鍵詞                     # ② 在談過它的專案目錄裡跑�
 | 說工作目錄對應不到 project | 沒有在這個目錄跟 Claude Code 談過話 | 換到談過的專案目錄，或明示 `--project <名稱>`／`--all-projects` |
 | 搜了很多檔，沒有命中 | 那幾個詞沒有出現過 | 換說法：它逐字比對，不懂同義詞。用短的詞，不要用整句話 |
 | 搜到的檔比預期少，舊對話不見了 | Claude Code 刪掉了舊的逐字稿 | 見下一節 |
-| 「舊版的索引還在 …」 | 0.6.0 以前留下的索引，已經沒有用 | 告訴使用者可以刪掉那個資料夾；裡面有對話文字。**不要替使用者刪** |
+| 「舊版的索引還在 …」 | 0.6.0 或更早的版本留下的索引，已經沒有用 | 告訴使用者可以刪掉那個資料夾；裡面有對話文字。**不要替使用者刪** |
 
 ## 讓舊對話留久一點
 

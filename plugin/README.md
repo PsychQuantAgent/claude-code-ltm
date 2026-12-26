@@ -16,13 +16,10 @@ claude plugin install ltm@claude-code-ltm
 `ltm` 由 wrapper 在第一次啟動 MCP server 時從 GitHub Release 下載到 `~/bin/`（Developer ID 簽章 + notarized）。
 沒有別的準備工作：不建索引，第一次查詢就是完整結果。
 
-> 這份說明對應 `main`，**還沒發布**。目前的 release v0.6.0 仍是索引版；裝 v0.6.0 請看
-> [該版的說明](https://github.com/PsychQuantAgent/claude-code-ltm/blob/v0.6.0/plugin/README.md)。
-
 **檢查一件事：對話檔留多久。** Claude Code 會刪除超過 `cleanupPeriodDays` 天的逐字稿，預設 30 天。ltm 不另外存複本，
 檔案刪了就找不到。想留久一點，在 `~/.claude/settings.json` 調高它，例如 `"cleanupPeriodDays": 3650`。
 
-**從 0.6.0 以前升級的話**，`~/.claude-ltm/derived/` 已經沒有用了。裡面有對話文字，可以刪除；ltm 會提醒，不會自己刪。
+**從 0.6.0 或更早的版本升級的話**，`~/.claude-ltm/derived/` 已經沒有用了。裡面有對話文字，可以刪除；ltm 會提醒，不會自己刪。
 `~/.claude-ltm/memory/` 是使用歷史，要留著。
 
 ## 內容

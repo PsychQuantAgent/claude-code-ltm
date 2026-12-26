@@ -2,7 +2,7 @@
 
 本檔記錄非衍生性、對讀者有意義的變更（doc comment、API、架構）。純衍生物（測試覆蓋率報告這類）不記。
 
-## Unreleased
+## [0.7.0] - 2026-12-26
 
 ### 破壞性變更（#91）
 
@@ -43,6 +43,12 @@
 - stdout 與 stderr 接到同一個地方時（`2>&1`），說明不再插進結果中間（#91）。
 - `--exclude-session` 的 session 在別的檔裡也有紀錄時，會說出它們沒有算進來（#91）。
 - 使用歷史因為檔案讀不到而沒有讀完時，會說出來；先前只在時間到了的時候說（#91）。
+- plugin 改從 `PsychQuantAgent/claude-code-ltm` 下載 `ltm`；先前寫的是轉移前的位置，靠 GitHub 轉址才下載得到（#90）。
+
+### 已知問題
+
+- `ltm mark --pinned` 每次都失敗（#94）。
+- 標記過一次 `opened` 之後，`--strategy human-like` 與 `--compare` 會失敗（#92）。
 
 ### Removed
 

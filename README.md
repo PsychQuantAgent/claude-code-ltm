@@ -10,14 +10,9 @@ claude-code-ltm 在查詢當下直接讀它，讓 Claude 能回頭讀自己的�
 - **不另外存複本**：沒有索引、沒有摘要、沒有向量。
 - **馬上能用**：裝好之後的第一次查詢就是完整結果。
 
-> `main` 上這一版**還沒發布**。目前的 release v0.6.0 仍是索引版，要先跑 `ltm build`；裝 v0.6.0 請看
-> [該版的 README](https://github.com/PsychQuantAgent/claude-code-ltm/blob/v0.6.0/README.md)。
-
 ## 版本
 
-| 版本 | 內容 |
-|---|---|
-| v0.1.0 | 首次發布。檢索路徑、記憶層、策略層、MCP server（`ltm mcp`）、plugin shell。Developer ID 簽章 + notarized。|
+每一版改了什麼見 [CHANGELOG](CHANGELOG.md)，下載見 [Releases](https://github.com/PsychQuantAgent/claude-code-ltm/releases)。
 
 改版本號**只改 `Sources/LTMCore/Version.swift`**——其餘三處由 `ReleaseVersionSyncTests`
 看守，見〈安裝〉最後一段。
@@ -34,7 +29,7 @@ claude-code-ltm 在查詢當下直接讀它，讓 Claude 能回頭讀自己的�
 
 ```bash
 # 1. 拿 binary。Developer ID 簽章 + notarized，Gatekeeper 直接放行
-curl -fL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.6.0/ltm -o ~/bin/ltm
+curl -fL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.7.0/ltm -o ~/bin/ltm
 chmod +x ~/bin/ltm
 
 # 2. 接上 Claude Code
@@ -44,7 +39,7 @@ claude mcp add --scope user --transport stdio claude-ltm -- ~/bin/ltm mcp
 要核對下載完整性（擋的是截斷，不是竄改——雜湊與 binary 走同一條 TLS）：
 
 ```bash
-curl -fsL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.6.0/ltm.sha256
+curl -fsL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.7.0/ltm.sha256
 shasum -a 256 ~/bin/ltm
 ```
 
