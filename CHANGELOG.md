@@ -2,6 +2,13 @@
 
 本檔記錄非衍生性、對讀者有意義的變更（doc comment、API、架構）。純衍生物（測試覆蓋率報告這類）不記。
 
+## Unreleased
+
+### Fixed
+
+- `ltm mark --pinned` 寫得出事件了；先前每次都失敗（#94）。標記之後 `--strategy human-like` 與 `--compare` 仍會失敗，和
+  `--opened`、`--cited` 一樣（#92）。
+
 ## [0.7.0] - 2026-12-26
 
 ### 破壞性變更（#91）
