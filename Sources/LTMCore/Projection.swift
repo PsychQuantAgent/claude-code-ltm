@@ -16,6 +16,10 @@ public struct AnchorStatistics: Sendable, Equatable {
     /// 教訓已經重複兩輪——檢查放在「呼叫端要記得走的路徑」上就會有人不走。
     /// 放在 seam 是唯一無條件會執行的位置。
     public let reinforcement: Double
+    /// `reinforcement` 裡有多少不是來自這一則自己的互動，而是同一次呈現的其他 anchor 被互動時分過來的（擴散激發，#15）。
+    ///
+    /// 分開記，因為 `deliberateCounts` 只數自己的互動，說不出這一份從哪裡來（#92）。
+    public let coPresentedReinforcement: Double
     /// 來自 dismissed 的加權衰減和。以正值表示「壓抑的量」。
     public let suppression: Double
     /// shown 次數。只作為比較報告的分母，不參與排序。
@@ -27,10 +31,11 @@ public struct AnchorStatistics: Sendable, Equatable {
     public let deliberateCounts: [EventKind: Int]
 
     public init(
-        reinforcement: Double, suppression: Double, impressions: Int,
+        reinforcement: Double, coPresentedReinforcement: Double = 0, suppression: Double, impressions: Int,
         lastDeliberateInteraction: Date?, deliberateCounts: [EventKind: Int] = [:]
     ) {
         self.reinforcement = reinforcement
+        self.coPresentedReinforcement = coPresentedReinforcement
         self.suppression = suppression
         self.impressions = impressions
         self.lastDeliberateInteraction = lastDeliberateInteraction
@@ -45,8 +50,11 @@ public struct AnchorStatistics: Sendable, Equatable {
     /// `StrategyViolation` 這種上層型別。
     public var malformation: Malformation? {
         if !reinforcement.isFinite { return .nonFinite(field: "reinforcement") }
+        if !coPresentedReinforcement.isFinite { return .nonFinite(field: "coPresentedReinforcement") }
         if !suppression.isFinite { return .nonFinite(field: "suppression") }
         if reinforcement < 0 { return .negative(field: "reinforcement") }
+        if coPresentedReinforcement < 0 { return .negative(field: "coPresentedReinforcement") }
+        if coPresentedReinforcement > reinforcement { return .coPresentedExceedsReinforcement }
         if suppression < 0 { return .negative(field: "suppression") }
         if impressions < 0 { return .negative(field: "impressions") }
         for (kind, count) in deliberateCounts {
@@ -70,17 +78,25 @@ public struct AnchorStatistics: Sendable, Equatable {
         // 擋在 `malformation` 而不是建構子，理由與這個型別的其餘檢查相同（見上）：
         // `Projection` 是 seam 的公開輸入型別，而檢查放在呼叫端要記得走的路徑上
         // 就會有人不走。seam 是唯一無條件會執行的位置。
-        if netStrength != 0 && deliberateCounts.isEmpty {
+        //
+        // 來源有兩種：自己的 deliberate 事件，或同一次呈現分過來的（#92）。自己沒有事件時，強度必須**剛好**是分過來的
+        // 那一份，多出來的部分照樣說不出來源。用相等而不是容差：沒有自己的貢獻時，兩個數字是同一串加法算出來的。
+        let hasOwnSignal = deliberateCounts.values.contains { $0 > 0 }
+        let isAllCoPresented = reinforcement == coPresentedReinforcement && suppression == 0
+        if netStrength != 0 && !hasOwnSignal && !isAllCoPresented {
             return .countedWithoutSignals
         }
         return nil
     }
 
     public enum Malformation: Sendable, Equatable {
-        /// 淨強度非零，卻沒有任何具名的 deliberate 訊號。
+        /// 淨強度非零，卻沒有任何具名的 deliberate 訊號，也不全是同一次呈現分過來的。
         ///
         /// reason 會因此說「有訊號促成」而指不出是哪些（#21 item 4）。
         case countedWithoutSignals
+
+        /// 同一次呈現分過來的那一份比總強度還多。它是總強度的一部分，多出來就代表有一邊算錯。
+        case coPresentedExceedsReinforcement
 
         /// NaN／Infinity。**這是靜默失效而不是崩潰**：`NaN > x` 與 `x > NaN`
         /// 都為 false，於是有界重排的比較恆偽、策略不重排也不報錯，直接退化成

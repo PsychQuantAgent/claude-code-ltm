@@ -324,6 +324,31 @@ private func event(_ kind: NonPinKind, _ a: Anchor, minutesAgo: Double) -> Event
         abs(result.reinforcement(for: b) - aReinforcement * 0.3) < 1e-9,
         "B 的擴散增強應恰為 A 直接增強的 spreadingActivationFactor 倍")
     #expect(result.reinforcement(for: b) < aReinforcement, "擴散增強必須小於直接增強")
+    #expect(result[a]?.coPresentedReinforcement == 0, "A 的強度全是自己的")
+    #expect(result[b]?.coPresentedReinforcement == result[b]?.reinforcement, "B 的強度全是分過來的")
+}
+
+@Test("自己被互動過、又從同一次呈現分到的 anchor，兩份分開記；每一筆統計都過得了 seam 的檢查（#92）")
+func coPresentedShareIsRecordedApartFromOwnReinforcement() throws {
+    let texts = ["同框呈現的第一則", "同框呈現的第二則", "同框呈現的第三則"]
+    let anchors = zip(["a", "b", "c"], texts).map { anchor($0, $1) }
+    let corpusReader = corpus(zip(["a", "b", "c"], texts).map { turn($0, $1) })
+    // 多個群組、不同時間：分過來的量是好幾個衰減值的和，捨入誤差才有機會出現。
+    let events = (0..<7).flatMap { round -> [Event] in
+        let group = PresentationID.random()
+        let at = instant.addingTimeInterval(-Double(round) * 100_003)
+        return anchors.map {
+            .interaction(.shown, anchor: $0, at: at, generation: gen, policy: policy, presentation: group)
+        } + anchors.prefix(2).map {
+            .interaction(.cited, anchor: $0, at: at, generation: gen, policy: policy, presentation: group)
+        }
+    }
+    let result = project(events, at: instant, resolvedBy: corpusReader, key: .forTesting)
+    let own = try #require(result[anchors[0]])
+    let onlyShared = try #require(result[anchors[2]])
+    #expect(own.coPresentedReinforcement > 0 && own.coPresentedReinforcement < own.reinforcement)
+    #expect(onlyShared.coPresentedReinforcement == onlyShared.reinforcement && onlyShared.deliberateCounts.isEmpty)
+    #expect(result.statistics.values.allSatisfy { $0.malformation == nil })
 }
 
 @Test func anAnchorFromADifferentPresentationGroupGetsNoSpread() {

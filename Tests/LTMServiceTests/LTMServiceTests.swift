@@ -148,11 +148,12 @@ func spreadingIsForHumanLikeOnly() throws {
     let untouched = shown.hits[1].anchor
     let conservative = try service.query(workspace.request("zebra"), strategy: ConservativeStrategy())
     #expect(conservative.hits.first { $0.anchor == untouched }?.historyDescription == "none")
-    // 對照：human-like 在同樣的歷史下會擴散。現在被 seam 拒絕，追蹤在 #92。
-    withKnownIssue {
-        let humanLike = try service.query(workspace.request("zebra"), strategy: HumanLikeStrategy())
-        #expect(humanLike.hits.first { $0.anchor == untouched }?.historyDescription != "none")
-    }
+    // 對照：human-like 在同樣的歷史下會擴散，而且說得出強度來自同一次呈現，不是這一則自己的互動（#92）。
+    let humanLike = try service.query(workspace.request("zebra"), strategy: HumanLikeStrategy())
+    let history = try #require(humanLike.hits.first { $0.anchor == untouched }?.historyDescription)
+    let strength = try #require(history.components(separatedBy: "netStrength: ").last?.dropLast())
+    #expect(try #require(Double(strength)) > 0)
+    #expect(history == "counted(signals: [:], coPresentedReinforcement: \(strength), netStrength: \(strength))")
 }
 
 @Test("查詢與記錄都不動語料")

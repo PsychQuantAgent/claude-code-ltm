@@ -234,6 +234,9 @@ public func project(
     // 只做一跳——這裡讀的是 `deliberateContributions`（主迴圈蒐集的原始
     // 事件貢獻），不是 spreading 之後的 `reinforcement`，所以一個 anchor
     // 收到的擴散不會再被當成新的擴散來源。
+    //
+    // 分過去的量另外記一份：收到的那一則自己沒有事件，少了這一份就說不出強度從哪裡來（#92）。
+    var coPresented: [Anchor: Double] = [:]
     for entry in deliberateContributions {
         guard let members = presentationGroups[entry.group] else { continue }
         // 群組大小超過防禦性上限時整體跳過擴散——不是無界放大，是視為異常
@@ -249,7 +252,9 @@ public func project(
             // 的數值——`dismissedWeight: 0` 是合法設定，數值判斷在那種情況下
             // 會靜默放行（#15 fix-round-2 verify finding）。
             guard !dismissedAnchors.contains(other) else { continue }
-            reinforcement[other, default: 0] += parameters.spreadingActivationFactor * entry.contribution
+            let share = parameters.spreadingActivationFactor * entry.contribution
+            reinforcement[other, default: 0] += share
+            coPresented[other, default: 0] += share
         }
     }
 
@@ -260,6 +265,7 @@ public func project(
     for anchor in touched {
         statistics[anchor] = AnchorStatistics(
             reinforcement: reinforcement[anchor] ?? 0,
+            coPresentedReinforcement: coPresented[anchor] ?? 0,
             suppression: suppression[anchor] ?? 0,
             impressions: impressions[anchor] ?? 0,
             lastDeliberateInteraction: lastDeliberate[anchor],

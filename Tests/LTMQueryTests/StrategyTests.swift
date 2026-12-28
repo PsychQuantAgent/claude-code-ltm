@@ -45,7 +45,7 @@ import Testing
 
     let result = output[citedIndex]
     #expect(result.displacement > 0)
-    guard case .counted(let signals, let net) = result.reason.history else {
+    guard case .counted(let signals, _, let net) = result.reason.history else {
         Issue.record("預期 counted history，實得 \(result.reason.history)")
         return
     }

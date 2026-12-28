@@ -81,7 +81,7 @@ import Testing
 
     #expect(a.displacement == -1)
     #expect(a.reason.movement == .receded(positions: 1), "它下移了，reason 不得說它被上推")
-    guard case .counted(_, let net) = a.reason.history else {
+    guard case .counted(_, _, let net) = a.reason.history else {
         Issue.record("a 確實有歷史，history 應為 counted")
         return
     }

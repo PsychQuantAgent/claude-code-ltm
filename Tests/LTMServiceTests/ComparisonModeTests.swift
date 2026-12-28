@@ -239,6 +239,23 @@ func aComparisonWithRealHistoryIsAttributedToBothStrategies() throws {
     #expect(report.skipped.fromNullComparison == 0, "非 null 的呈現不得被當成 null 略過")
 }
 
+/// `aComparisonWithRealHistoryIsAttributedToBothStrategies` 的歷史是直接寫進事件檔的，不屬於任何一次呈現，所以沒有擴散。
+/// 真的走 `mark` 時同一次呈現的其他 turn 會分到強度，而 seam 先前因此拒絕整次比較（#92）。
+// spectra-scenario: strategy-comparison / Interleaved presentations are produced on the live query path / A marked result makes a later comparison scorable
+@Test("標記過最後一名之後，下一次比較分得出兩邊")
+func aMarkedResultMakesTheNextComparisonScorable() throws {
+    let workspace = try ServiceWorkspace()
+    try workspace.write(["記憶內容", "檢索內容", "第三段內容", "第四段內容"])
+    let service = try workspace.comparisonService()
+    let first = try service.compare(workspace)
+    #expect(first.record.isNullComparison)
+    try service.mark(presentation: first.record.id, rank: first.hits.count, kind: .cited)
+
+    let second = try service.compare(workspace)
+    #expect(!second.record.isNullComparison)
+    #expect(Set(second.record.attribution.compactMap(\.creditedTo)) == [comparisonPair.a, comparisonPair.b])
+}
+
 /// 呈現之後才發生的互動，必須能被計分——而不是讓 scorer 以 generation 不符拋錯。
 ///
 /// #33 verify：generation 先前是 `g-<當下秒數>`，於是任何**事後**寫入的事件必然

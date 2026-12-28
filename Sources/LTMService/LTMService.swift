@@ -25,7 +25,8 @@ public struct QueryHit: Sendable, Equatable {
     public let band: Int
     /// 相對於純檢索順序的位移（正數代表上移）。交錯呈現沒有這個概念，一律 0。
     public let displacement: Int
-    /// 這一筆自己的使用歷史狀態。
+    /// 這一筆的使用歷史狀態：自己被標記過什麼，以及從同一次呈現的其他結果分到多少強度。交錯呈現一律是
+    /// `interleaved`。
     public let historyDescription: String
     /// 實際發生的位移方向與幅度。
     public let movementDescription: String

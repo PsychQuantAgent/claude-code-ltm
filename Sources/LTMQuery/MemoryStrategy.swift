@@ -52,16 +52,17 @@ public struct Candidate: Sendable, Equatable {
 /// `Movement` 只說方向與幅度，不說「因為誰」。這是誠實邊界：一筆候選上移，
 /// 可能是自己的歷史夠強、可能是鄰居被 `dismissed` 壓下去、也可能兩者都有份，
 /// 而有界重排的逐輪交換不保留足以區分它們的資訊。上一版硬要在標籤裡回答
-/// 「因為誰」，三輪的錯都出在那個回答上。`history` 給出這一筆自己的訊號，
-/// `movement` 給出實際發生的位移，消費端要下因果結論時自己承擔。
+/// 「因為誰」，三輪的錯都出在那個回答上。`history` 給出這一筆自己的訊號與
+/// 它從同一次呈現分到的強度，`movement` 給出實際發生的位移，消費端要下因果結論時自己承擔。
 public struct RankingReason: Sendable, Equatable {
-    /// 這一筆**自己的**使用歷史處於什麼狀態。
+    /// 這一筆的使用歷史處於什麼狀態：自己的訊號，以及從同一次呈現分到的強度。
     public enum History: Sendable, Equatable {
         /// 沒有計入的歷史。**包含「有事件但淨強度為零」**（例如 reinforcement 與
         /// suppression 相抵）——所以它的語意是「歷史沒有讓它動」，不是「從沒被用過」。
         case none
-        /// 有計入的歷史。`signals` 指名是哪些事件。
-        case counted(signals: [EventKind: Int], netStrength: Double)
+        /// 有計入的歷史。`signals` 指名這一則自己有哪些事件；`coPresentedReinforcement` 是強度裡有多少來自同一次
+        /// 呈現的其他 anchor。`signals` 是空的就表示它自己沒有被用過（#92）。
+        case counted(signals: [EventKind: Int], coPresentedReinforcement: Double, netStrength: Double)
         /// **anchor 不再解析得到原本的文字**，所以它的任何事件都不計入。
         ///
         /// 措辭刻意不說「有歷史」（#1 verify R5）：orphan 是 anchor 的性質，
@@ -97,7 +98,9 @@ public struct RankingReason: Sendable, Equatable {
         if projection.isOrphaned(anchor) {
             history = .orphaned
         } else if let stats = projection[anchor], stats.netStrength != 0 {
-            history = .counted(signals: stats.deliberateCounts, netStrength: stats.netStrength)
+            history = .counted(
+                signals: stats.deliberateCounts, coPresentedReinforcement: stats.coPresentedReinforcement,
+                netStrength: stats.netStrength)
         } else {
             history = .none
         }
@@ -802,8 +805,9 @@ extension MemoryStrategy {
             // 能驗的是不對稱的那一半：
             //
             // - `.none` 一律放行——策略有權不消費歷史。
-            // - `.counted` 必須與 projection 算出來的逐字相符（signals 與
-            //   netStrength 兩者）。宣稱有訊號促成，就得指得出那些訊號。
+            // - `.counted` 必須與 projection 算出來的逐字相符（signals、
+            //   coPresentedReinforcement 與 netStrength 三者）。宣稱有訊號促成，
+            //   就得指得出那些訊號。
             // - `.orphaned` 必須與 projection 的 orphan 判定相符。
             //
             // 只在**報了非 `.none`** 時才去算 expected：一個宣告不消費訊號的策略

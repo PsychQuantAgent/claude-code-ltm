@@ -189,6 +189,20 @@ func readsHistoryWithoutRecording() throws {
     #expect(try Data(contentsOf: workspace.eventsFile) == before)
 }
 
+/// 三種標記都會擴散到同一次呈現的其他 turn，而那些 turn 沒有自己的互動；先前 seam 因此拒絕整次查詢（#92）。
+@Test("標記之後，human-like 用得到那筆歷史，--compare 也照常", arguments: ["--opened", "--cited", "--pinned"])
+func marksAreUsable(_ flag: String) throws {
+    let workspace = try workspace("zebra 甲", "zebra 乙", "zebra 丙")
+    let compared = try workspace.run(["query", "zebra", "--project", "P", "--compare"])
+    let marked = try workspace.run(["mark", try #require(presentation(in: compared.out)), "3", flag])
+    #expect(marked.code == 0, "\(marked.err)")
+    let ranked = try workspace.run(["query", "zebra", "--project", "P", "--strategy", "human-like", "--json"])
+    #expect(ranked.code == 0, "\(ranked.err)")
+    #expect(try json(ranked).contains { ($0["displacement"] as? Int ?? 0) > 0 })
+    let again = try workspace.run(["query", "zebra", "--project", "P", "--compare"])
+    #expect(again.code == 0 && presentation(in: again.out) != nil, "\(again.err)")
+}
+
 private func presentation(in output: String) -> String? {
     guard let marker = output.range(of: "呈現 ") else { return nil }
     let id = String(output[marker.upperBound...].prefix(36))

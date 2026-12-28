@@ -6,8 +6,11 @@
 
 ### Fixed
 
-- `ltm mark --pinned` 寫得出事件了；先前每次都失敗（#94）。標記之後 `--strategy human-like` 與 `--compare` 仍會失敗，和
-  `--opened`、`--cited` 一樣（#92）。
+- 用 `ltm mark` 標記過 `--opened`、`--cited` 或 `--pinned` 之後，`--strategy human-like` 與 `--compare` 查得到結果了；先前
+  會因為同一次呈現裡沒標記過的結果而失敗，結束碼 3（#92）。`--strategy human-like` 的 `history` 說明文字多一項
+  `coPresentedReinforcement`：強度裡有多少來自同一次呈現的其他結果，而不是這一則自己被標記過。Swift 端的
+  `RankingReason.History.counted` 因此多一個關聯值，比對它的程式要跟著改。
+- `ltm mark --pinned` 寫得出事件了；先前每次都失敗（#94）。
 
 ## [0.7.0] - 2026-12-26
 

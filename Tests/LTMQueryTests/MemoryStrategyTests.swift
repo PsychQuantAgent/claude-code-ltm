@@ -466,6 +466,21 @@ private struct NegativeBoundStrategy: MemoryStrategy {
             reinforcement: 0, suppression: -1, impressions: 0,
             lastDeliberateInteraction: instant),
          .negative(field: "suppression")),
+        ("coPresentedReinforcement 非有限",
+         AnchorStatistics(
+            reinforcement: 1, coPresentedReinforcement: .nan, suppression: 0, impressions: 0,
+            lastDeliberateInteraction: instant, deliberateCounts: [.cited: 1]),
+         .nonFinite(field: "coPresentedReinforcement")),
+        ("coPresentedReinforcement 負值",
+         AnchorStatistics(
+            reinforcement: 1, coPresentedReinforcement: -1, suppression: 0, impressions: 0,
+            lastDeliberateInteraction: instant, deliberateCounts: [.cited: 1]),
+         .negative(field: "coPresentedReinforcement")),
+        ("coPresentedReinforcement 比總強度多",
+         AnchorStatistics(
+            reinforcement: 1, coPresentedReinforcement: 2, suppression: 0, impressions: 0,
+            lastDeliberateInteraction: instant, deliberateCounts: [.cited: 1]),
+         .coPresentedExceedsReinforcement),
         ("impressions 負值",
          AnchorStatistics(
             reinforcement: 0, suppression: 0, impressions: -1,
@@ -503,7 +518,7 @@ private struct HistoryFabricator: MemoryStrategy {
             RankedResult(
                 candidate: $0, displacement: 0,
                 reason: RankingReason(
-                    history: .counted(signals: [.cited: 99], netStrength: 42),
+                    history: .counted(signals: [.cited: 99], coPresentedReinforcement: 0, netStrength: 42),
                     movement: .unmoved))
         }
     }
@@ -533,6 +548,45 @@ private struct HistoryFabricator: MemoryStrategy {
     }
 }
 
+/// 訊號與淨強度照實報，只漏掉「有一部分來自同一次呈現」。
+private struct ShareOmitter: MemoryStrategy {
+    let id = RankingPolicyID("history-fabricator")
+    private let authorized = StrategyRegistry.readyForTesting
+    let consumedSignals: Set<EventKind> = [.cited]
+    let displacementBound = 0
+    func rerankChecked(_ input: ValidatedCandidates, with projection: Projection) throws
+        -> [RankedResult]
+    {
+        input.candidates.map {
+            RankedResult(
+                candidate: $0, displacement: 0,
+                reason: RankingReason(
+                    history: .counted(signals: [.cited: 1], coPresentedReinforcement: 0, netStrength: 3),
+                    movement: .unmoved))
+        }
+    }
+}
+
+@Test("把同一次呈現分過來的強度說成全是自己的訊號，seam 不放行（#92）")
+func omittingTheCoPresentedShareIsRejected() throws {
+    let input = candidates(["a"])
+    let mixed = Projection(
+        statistics: [
+            input[0].anchor: AnchorStatistics(
+                reinforcement: 3, coPresentedReinforcement: 1, suppression: 0, impressions: 0,
+                lastDeliberateInteraction: instant, deliberateCounts: [.cited: 1])
+        ], instant: instant)
+    let actual = RankingReason.History.counted(
+        signals: [.cited: 1], coPresentedReinforcement: 1, netStrength: 3)
+    #expect(
+        throws: StrategyViolation.misreportedHistory(
+            input[0].anchor,
+            reported: .counted(signals: [.cited: 1], coPresentedReinforcement: 0, netStrength: 3), actual: actual)
+    ) {
+        _ = try ShareOmitter().rerank(input, with: mixed)
+    }
+}
+
 @Test func reportingNoHistoryIsAlwaysAllowed() throws {
     // 不對稱是刻意的：**可以少報，不可以編造**。`archival` 的契約逐字是「不論
     // 給它什麼 projection 都產出相同輸出」，所以它報 `.none` 正是它該做的事。
@@ -551,6 +605,22 @@ private struct HistoryFabricator: MemoryStrategy {
         reinforcement: 5, suppression: 0, impressions: 0,
         lastDeliberateInteraction: nil, deliberateCounts: [:])
     #expect(silent.malformation == .countedWithoutSignals)
+
+    // 全部來自同一次呈現時說得出來源；多出來一點、或另有壓抑，就照樣說不出來（#92）。
+    func shared(_ reinforcement: Double, suppression: Double = 0) -> AnchorStatistics {
+        AnchorStatistics(
+            reinforcement: reinforcement, coPresentedReinforcement: 5, suppression: suppression, impressions: 0,
+            lastDeliberateInteraction: nil)
+    }
+    #expect(shared(5).malformation == nil)
+    #expect(shared(5.5).malformation == .countedWithoutSignals)
+    #expect(shared(5, suppression: 1).malformation == .countedWithoutSignals)
+
+    // 次數是 0 的訊號不是訊號。
+    let zeroCount = AnchorStatistics(
+        reinforcement: 5, suppression: 0, impressions: 0,
+        lastDeliberateInteraction: nil, deliberateCounts: [.opened: 0])
+    #expect(zeroCount.malformation == .countedWithoutSignals)
 
     // 淨強度為零時沒有訊號是正常的——那是「歷史沒有讓它動」，不是「說不出話」。
     let quiet = AnchorStatistics(
