@@ -335,15 +335,21 @@ When no event store is available, a request for comparison mode SHALL fail rathe
 
 **Identical orderings are expected, not a defect.** With no recorded reinforcement or suppression every anchor's net strength is zero, no strategy reorders, and both sides produce the same ordering — a null comparison, which this capability already excludes from scoring. Implementations SHALL NOT treat that as an error.
 
-**And it is not a phase that ends on its own.** An earlier version of this paragraph said comparison mode "yields nothing to score until interaction events accumulate", which reads as a bootstrap period that time resolves. That is false, and it was written into this spec while it was false: net strength is moved only by the deliberate event kinds (`opened`, `cited`, `pinned`, `dismissed`), and **no interface in this system writes any of them**. `shown` is written by the query path and is explicitly excluded from reinforcement — it counts impressions only. So every comparison is a null comparison, and will remain so for any number of invocations, until something that records deliberate interaction exists.
+**Running more comparisons does not end that phase.** Net strength is moved only by the deliberate event kinds (`opened`, `cited`, `pinned`, `dismissed`), and the only shipped way to record those is to mark a presented result. The `shown` events that the query path writes never move it by themselves. So a history without marks yields a null comparison for any number of invocations.
 
-Artifacts describing this capability SHALL state that absence as the reason no comparison is scorable, rather than attributing it to elapsed time or usage volume. Predicting when the first scorable comparison will occur remains forbidden — but the reason is that the producer does not exist, not that usage is still accumulating. The missing producer is tracked as issue #35.
+Artifacts describing this capability SHALL state that a scorable comparison requires recorded interactions, rather than attributing its absence to elapsed time or the number of queries. Predicting when enough interactions will have accumulated for a conclusion is forbidden.
 
 #### Scenario: A recorded comparison reaches the scorer
 
 - **GIVEN** a query run in comparison mode with an event store available
 - **WHEN** the resulting presentation record and events are supplied to the comparison scorer
 - **THEN** the events are attributed through that record rather than being skipped as belonging to an untracked presentation
+
+#### Scenario: A marked result makes a later comparison scorable
+
+- **GIVEN** the default projection parameters and a recorded comparison with no earlier interactions, whose results number at least two and all share one relevance band, and whose lowest-ranked result is then marked `cited`
+- **WHEN** the same query is run again in comparison mode
+- **THEN** the invocation succeeds, the two orderings differ, and the new record attributes positions to both strategies
 
 #### Scenario: The default path is unchanged
 
@@ -361,28 +367,3 @@ Artifacts describing this capability SHALL state that absence as the reason no c
 - **GIVEN** a projection in which no anchor carries any history
 - **WHEN** a query is run in comparison mode
 - **THEN** a null-comparison record is written and the invocation succeeds
-
-
-<!-- @trace
-source: wire-evaluation-machinery
-updated: 2026-08-23
-code:
-  - docs/measurements/2026-08-23-known-item-retrieval.md
-  - Sources/LTMIndex/RetrievalEngine.swift
-  - Tests/LTMServiceTests/CLICommandTests.swift
-  - scripts/measure-retrieval/main.swift
-  - Sources/LTMEval/PresentationRecordStore.swift
-  - CLAUDE.md
-  - Sources/LTMEval/KnownItemHarness.swift
-  - CHANGELOG.md
-  - Package.swift
-  - Sources/LTMMemory/CanonicalStore.swift
-  - Sources/LTMMemory/EventStore.swift
-  - Sources/ltm/Commands.swift
-  - Sources/LTMService/StrategyRegistry.swift
-  - Tests/LTMServiceTests/ComparisonModeTests.swift
-  - Tests/LTMEvalTests/KnownItemHarnessTests.swift
-  - Sources/LTMService/LTMService.swift
--->
-
----

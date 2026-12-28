@@ -34,14 +34,14 @@ The system SHALL expose exactly one abstraction through which usage history infl
 4. A strategy reporting a shipped strategy's identifier is in fact that strategy's type. Violation: `impersonatedShippedStrategy`. The authority resolved by items 1 and 3 is keyed by the identifier, and the identifier is itself a per-call self-report of exactly the shape those items were introduced to constrain; this check is what ties the two together. It applies only to identifiers the registry can construct, so the package-internal test identifiers — which name no shipped strategy and therefore impersonate nothing — pass through it. See the authority-table Requirement for what this establishes and what it leaves open.
 5. Every candidate's base score is finite. Violation: `nonFiniteBaseScore`. This is a precondition rather than a formatting preference: a non-finite score makes equality comparison false against itself, and both the equal-segment split and the guard's permutation comparison are built on equality — an earlier revision hung in an infinite loop instead of failing.
 6. Relevance bands are non-decreasing across the input order. Violation: `bandsOutOfOrder`. This is what makes the band fence meaningful: the guard verifies bands positionally, and positional comparison is equivalent to "no cross-band movement" only when each band occupies a single contiguous run of the input.
-7. Every statistic in the projection is finite and non-negative. Violation: `malformedStatistics`. This is the first conditional check — it runs only when the strategy declares a non-empty set of consumed signals. It validates the whole projection rather than only the anchors in play, so that a malformed statistic surfaces here rather than at an unrelated query later.
+7. Every statistic in the projection is well-formed. Violation: `malformedStatistics`. Well-formed means all of the following, and nothing else: every numeric field is finite and non-negative; no impression is counted as a deliberate signal; the reinforcement recorded as received from co-presented anchors does not exceed the total reinforcement; and a nonzero net strength is accounted for, either by at least one deliberate signal of the anchor's own with a count above zero, or — when the anchor has none — by co-presented reinforcement that equals its entire reinforcement, with no suppression. This is the first conditional check — it runs only when the strategy declares a non-empty set of consumed signals. It validates the whole projection rather than only the anchors in play, so that a malformed statistic surfaces here rather than at an unrelated query later.
 8. The returned list is a permutation of the input candidates, compared as a multiset so that a duplicate cannot mask an omission. Violation: `candidateSetChanged`.
 9. Each position's relevance band equals the band at that position in the input order. Violation: `crossedRelevanceBand`.
 10. No candidate moves further than the displacement bound permits. Violation: `displacementBoundExceeded`.
 11. Every placement constraint in the union of the authority table's entry and the strategy's own declaration holds. Violation: `movedAcrossTieRuns` for the tie-run constraint. This is the second conditional check: the union is empty for a strategy the authority table grants no constraints and which declares none, and an empty union means the check performs nothing. Of the three shipped strategies only one carries a tie-run constraint; for the other two this check is structurally inert, each for a stated reason recorded at its authority-table entry.
 12. Each result's reported displacement, and separately its reported movement, equal the position change that actually occurred; and a reported history that claims counted signals, or claims the anchor is orphaned, matches what the projection actually supports. Violations: `misreportedDisplacement`, `misreportedMovement` and `misreportedHistory` — three checks rather than one, because a strategy can report an honest displacement beside a fabricated movement, and an honest movement beside a fabricated history.
 
-    The history check is deliberately asymmetric: **a strategy may under-report, and may not fabricate.** A reported history of "none" is always accepted, because declining to consume usage history is a legitimate strategy contract — the archival strategy's contract is to produce the same output for any projection, so reporting none is what it *should* do. A reported history that names signals must name the signals the projection holds, with the same net strength. This asymmetry was established empirically: a first implementation required strict equality and turned sixteen tests red, all of them correctly.
+    The history check is deliberately asymmetric: **a strategy may under-report, and may not fabricate.** A reported history of "none" is always accepted, because declining to consume usage history is a legitimate strategy contract — the archival strategy's contract is to produce the same output for any projection, so reporting none is what it *should* do. A history reported as counted must equal the projection's in all three of its parts: the anchor's own signals, the co-presented reinforcement and the net strength. This asymmetry was established empirically: a first implementation required strict equality and turned sixteen tests red, all of them correctly.
 
     This is not a third conditional check in the sense of items 7 and 11. Those are gated on what the **strategy** declares about itself. This one is decided by the **result being examined**, which is the same shape as every other check in this list.
 
@@ -103,23 +103,12 @@ One question remains open rather than answered by this requirement: whether a st
 - **WHEN** any code holding that retained value reads its candidates after that invocation has returned
 - **THEN** it traps, naming the reason — the retained value carries no candidates once the seam call that created it has finished
 
-
-<!-- @trace
-source: name-seam-enforcement-points
-updated: 2026-08-25
-code:
-  - Sources/LTMQuery/Module.swift
-  - Sources/LTMQuery/MemoryStrategy.swift
-  - Package.swift
-  - Tests/LTMQueryTests/MemoryStrategyTests.swift
--->
-
 ---
 ### Requirement: Every result carries displacement and a reason with two independent axes
 
 Each returned result SHALL carry its position displacement relative to the input candidate order, and a reason composed of **two independent fields**:
 
-- **history** — the state of *this candidate's own* recorded history: none (including a history whose net strength is zero), counted (naming the contributing signals), or orphaned.
+- **history** — the state of *this candidate's own* recorded history: none (including a history whose net strength is zero), counted (naming the candidate's own deliberate signals and, separately, how much of its reinforcement was received from anchors shown in the same presentation), or orphaned. A candidate with no deliberate event of its own that received reinforcement from co-presented anchors is counted with an empty set of own signals: it was influenced, and it was not itself used.
 - **movement** — whether the candidate is unmoved, advanced, or receded relative to pure retrieval order, and by how many positions.
 
 The two SHALL NOT be collapsed into a single value. Three successive review rounds found a defect of the same class in a single-value encoding — a result that had moved reporting "no adjustment"; a candidate promoted by a sinking peer reporting a negative displacement; a candidate with positive history that was pushed down reporting that its history had promoted it; an orphan that moved reporting only that its history was ignored. Each round added a case; the defect was that one value cannot state two independent facts.
@@ -133,6 +122,12 @@ The `archival` strategy is the exception to consulting history at all: its reaso
 - **GIVEN** an anchor whose projection includes three `cited` events
 - **WHEN** a strategy moves that anchor upward
 - **THEN** the result's history field names the citation signal and its movement field reports the advance
+
+#### Scenario: Strength received only from co-presented anchors names that source
+
+- **GIVEN** two anchors shown in the same presentation, one of which has an `opened` event while the other has only `shown` events
+- **WHEN** `human-like` reranks a list containing both
+- **THEN** the second candidate's history is counted, names no signal of its own, and reports a co-presented reinforcement equal to its net strength
 
 #### Scenario: A candidate with its own history that is pushed down says it receded
 
@@ -317,15 +312,21 @@ When `LTMService` records events for a query's results, it SHALL generate one pr
 
 Spreading is a property of the `human-like` tier only. When a strategy is projected through `LTMService`'s single-strategy query path (`LTMService.makeProjection`), no other shipped strategy SHALL receive spreading-derived reinforcement, regardless of which event kinds it otherwise consumes. In particular, `conservative` consumes the same four event kinds as `human-like` (see "Strategies are distinguished by mechanism, never by magnitude") but SHALL NOT receive spreading contributions on that path — sharing a signal set does not imply sharing every mechanism gated on that signal set.
 
-**Known gap (not covered by this guarantee):** the A/B comparison harness (`LTMEval.InterleavingHarness.present`) shares a single `Projection` object between both compared strategies (required by "MemoryStrategy is the sole seam between retrieval and memory"'s sibling requirement that both arms of a comparison receive the same projection). `ProjectionParameters.default` carries a nonzero `spreadingActivationFactor` (0.3), so any caller that builds the shared projection with the default parameters — not merely a caller that deliberately opts into a nonzero factor — has spreading contributions reach whichever strategy is compared against `human-like`, including `conservative`. As of this writing `InterleavingHarness.present` has no production caller (only tests), so this gap is latent rather than live; it is not resolved here because doing so requires redesigning the comparison harness's projection-sharing contract, which is out of scope for this change.
+The comparison path gives the same guarantee by refusal rather than by a second projection. The interleaving harness hands one projection to both arms, so a pair whose history-consuming members disagree about spreading is refused before anything is retrieved (see `strategy-comparison`, "A pair whose members disagree about spreading activation is refused").
 
-**Reachability of this Requirement as a whole (2026-08-21):** spreading is driven entirely by `opened`/`cited`/`pinned` events, and **no shipped code path writes any of them** — `LTMService`'s only event-writing path records `shown` exclusively, and no other production caller constructs a deliberate event. The spreading pass therefore never executes outside tests and library-level API use. Every positive assertion in this Requirement and in `memory-events`'s spreading clauses is, today, exercised only by the test suite; a production write path for deliberate interactions arrives with the Stage 2 MCP work (#24). This is recorded because a reader would otherwise reasonably infer from the SHALLs that the mechanism is live in the shipped product.
+**The spread share SHALL survive the seam.** With the default projection parameters, a query under `human-like`, and a comparison in which it is one arm of a pair that is not refused, SHALL return results after any recorded `opened`, `cited` or `pinned` event, including when the only strength some anchors hold is spread reinforcement. Until this was stated, no requirement connected the spreading mechanism to the seam's check that strength names its source: each held on its own, the tests for spreading inspected the projection without passing it to a strategy, and the first recorded interaction made every later `human-like` query fail.
 
 #### Scenario: A co-presented anchor with no direct interaction of its own gains reinforcement
 
 - **GIVEN** a presentation group of three anchors, one of which is deliberately opened (with a positive, i.e. nonzero, `openedWeight`) and the other two of which are never directly interacted with
 - **WHEN** the event sequence is projected
 - **THEN** the two anchors that were never directly interacted with each show nonzero reinforcement, scaled down from the opened anchor's own reinforcement by the configured spreading factor
+
+#### Scenario: A recorded interaction does not make later queries fail
+
+- **GIVEN** the default projection parameters and a recorded presentation of three results, one of which is then marked `opened`, `cited` or `pinned`
+- **WHEN** the same query is run again under `human-like`, and again in comparison mode
+- **THEN** both return results
 
 #### Scenario: Spreading does not recurse past one hop
 
@@ -341,26 +342,9 @@ Spreading is a property of the `human-like` tier only. When a strategy is projec
 
 #### Scenario: Conservative does not receive spreading reinforcement despite sharing human-like's signal set
 
-- **GIVEN** a presentation group of two anchors, queried under `conservative` through `LTMService`'s single-strategy query path (not the A/B comparison harness — see the Known-gap note above), where one anchor is deliberately opened and the other has only a `shown` event and no other events
+- **GIVEN** a presentation group of two anchors, queried under `conservative` through `LTMService`'s single-strategy query path (the comparison path refuses such a pair instead), where one anchor is deliberately opened and the other has only a `shown` event and no other events
 - **WHEN** `conservative`'s projection is used to rank the group
 - **THEN** the anchor with only a `shown` event shows zero reinforcement, unlike the same scenario projected for `human-like`
-
-<!-- @trace
-source: add-spreading-activation-fixes
-updated: 2026-08-20
-code:
-  - Tests/LTMServiceTests/LTMServiceTests.swift
-  - Sources/ltm/Commands.swift
-  - Tests/LTMEvalTests/ComparisonReportTests.swift
-  - Sources/LTMQuery/Strategies/HumanLikeStrategy.swift
-  - Sources/LTMService/LTMService.swift
-  - Sources/LTMQuery/MemoryStrategy.swift
-  - Sources/LTMEval/ComparisonReport.swift
-  - Sources/LTMMemory/Projection.swift
-  - CHANGELOG.md
-  - Tests/LTMMemoryTests/ProjectionTests.swift
-  - Tests/LTMServiceTests/CLICommandTests.swift
--->
 
 ---
 ### Requirement: A strategy's additional acting condition is declared, and the seam enforces it

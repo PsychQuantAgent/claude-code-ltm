@@ -207,7 +207,15 @@ The corpus reader is not optional. Orphan filtering happens inside projection, a
 
 Projection SHALL treat `opened`, `cited`, and `pinned` as reinforcing signals and `dismissed` as a suppressing signal. Projection SHALL NOT treat `shown` as a reinforcing signal. The `shown` kind SHALL remain recordable so that comparison can compute per-presentation rates.
 
-This requirement describes an anchor considered in isolation from its presentation group. Spreading activation (see the `human-like` tier's spec in `memory-strategy`, including that spec's Known-gap note on the comparison harness) is an explicit, documented exception at the group level, not a violation of this requirement, and applies only when projection runs with `spreadingActivationFactor > 0`. When it applies: an anchor's own `shown` events never produce reinforcement, but that anchor SHALL receive nonzero reinforcement derived from a *different* anchor's `opened`/`cited`/`pinned` event — provided that source event's own (decay-adjusted) contribution is positive — when both were shown together in the same presentation group, subject to the two exclusions below. Each individual spreading contribution, when its source contribution is positive, SHALL be strictly less than that specific direct-interaction contribution — `spreadingActivationFactor` SHALL be constrained to a value in `[0, 1)`, which guarantees this per-contribution. Neither guarantee holds when the source event's own weight (`openedWeight`/`citedWeight`/`pinnedWeight`) is configured to `0`: the direct contribution itself is then `0`, and there is no positive amount to derive a nonzero, strictly-smaller contribution from — this is an expected consequence of a `0` weight, not a violation. **The per-contribution guarantee, where it applies, is not a bound on an anchor's total accumulated reinforcement**: an anchor co-presented in multiple presentation groups may receive multiple spreading contributions from different source events, and their sum is not bounded by any single direct-interaction contribution. A `dismissed` event SHALL NOT act as a spreading *source*: suppression does not spread to co-presented anchors, and no spreading contribution is derived from a `dismissed` event. Separately and in the other direction, an anchor that was itself the subject of a `dismissed` event SHALL NOT *receive* spreading reinforcement from a co-presented anchor's deliberate event. (These two are distinct rules — source-side and target-side — and an earlier fix round lost the source-side one by treating them as the same rule.) Spreading SHALL NOT apply within a presentation group whose live member count exceeds an implementation-defined cap; such groups are treated as anomalous rather than a source of unbounded amplification.
+This requirement describes an anchor considered in isolation from its presentation group. Spreading activation (see the `human-like` tier's spec in `memory-strategy`) is an explicit, documented exception at the group level, not a violation of this requirement, and applies only when projection runs with `spreadingActivationFactor > 0`. When it applies: an anchor's own `shown` events never produce reinforcement, but that anchor SHALL receive nonzero reinforcement derived from a *different* anchor's `opened`/`cited`/`pinned` event — provided that source event's own (decay-adjusted) contribution is positive — when both were shown together in the same presentation group, subject to the two exclusions below. Each individual spreading contribution, when its source contribution is positive, SHALL be strictly less than that specific direct-interaction contribution — `spreadingActivationFactor` SHALL be constrained to a value in `[0, 1)`, which guarantees this per-contribution. Neither guarantee holds when the source event's own weight (`openedWeight`/`citedWeight`/`pinnedWeight`) is configured to `0`: the direct contribution itself is then `0`, and there is no positive amount to derive a nonzero, strictly-smaller contribution from — this is an expected consequence of a `0` weight, not a violation. **The per-contribution guarantee, where it applies, is not a bound on an anchor's total accumulated reinforcement**: an anchor co-presented in multiple presentation groups may receive multiple spreading contributions from different source events, and their sum is not bounded by any single direct-interaction contribution. A `dismissed` event SHALL NOT act as a spreading *source*: suppression does not spread to co-presented anchors, and no spreading contribution is derived from a `dismissed` event. Separately and in the other direction, an anchor that was itself the subject of a `dismissed` event SHALL NOT *receive* spreading reinforcement from a co-presented anchor's deliberate event. (These two are distinct rules — source-side and target-side — and an earlier fix round lost the source-side one by treating them as the same rule.) Spreading SHALL NOT apply within a presentation group whose live member count exceeds an implementation-defined cap; such groups are treated as anomalous rather than a source of unbounded amplification.
+
+Projection SHALL record, for each anchor, how much of its reinforcement was received through spreading, separately from the total. The total includes that share. An anchor with no deliberate event of its own holds no other reinforcement, so for it the two SHALL be equal. Without the separate record, an anchor that received spreading would carry strength while naming no event, which is indistinguishable from a statistic that lost its source.
+
+#### Scenario: The share received through spreading is recorded apart from the anchor's own
+
+- **GIVEN** the default projection parameters, and anchors A, B and C shown together in several presentation groups, where A and B each have a `cited` event in every group and C has only `shown` events
+- **WHEN** the sequence is projected
+- **THEN** A's recorded spread share is greater than zero and less than A's total reinforcement, and C's recorded spread share equals C's total reinforcement
 
 #### Scenario: Impressions alone produce no reinforcement, for an anchor untouched by spreading
 
@@ -238,23 +246,6 @@ This requirement describes an anchor considered in isolation from its presentati
 - **GIVEN** a presentation group whose live member count exceeds the implementation-defined cap, where one member has an `opened` event and another member has only a `shown` event
 - **WHEN** the sequence is projected
 - **THEN** the member with only a `shown` event shows zero reinforcement
-
-<!-- @trace
-source: add-spreading-activation-fixes
-updated: 2026-08-20
-code:
-  - Tests/LTMServiceTests/LTMServiceTests.swift
-  - Sources/ltm/Commands.swift
-  - Tests/LTMEvalTests/ComparisonReportTests.swift
-  - Sources/LTMQuery/Strategies/HumanLikeStrategy.swift
-  - Sources/LTMService/LTMService.swift
-  - Sources/LTMQuery/MemoryStrategy.swift
-  - Sources/LTMEval/ComparisonReport.swift
-  - Sources/LTMMemory/Projection.swift
-  - CHANGELOG.md
-  - Tests/LTMMemoryTests/ProjectionTests.swift
-  - Tests/LTMServiceTests/CLICommandTests.swift
--->
 
 ---
 ### Requirement: Anchors recorded under a superseded source-fingerprint form are refused, not reinterpreted
