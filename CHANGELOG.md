@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## [0.7.1] - 2026-12-30
+
 ### Fixed
 
 - 用 `ltm mark` 標記過 `--opened`、`--cited` 或 `--pinned` 之後，`--strategy human-like` 與 `--compare` 查得到結果了；先前

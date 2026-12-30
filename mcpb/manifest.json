@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "claude-code-ltm",
   "display_name": "Claude LTM",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Retrieve past Claude Code conversations from this machine's own transcript corpus, with pointers back to the original turns.",
   "long_description": "claude-code-ltm lets a model search the Claude Code transcripts already on this machine (~/.claude/projects). Each query reads the original files, so it works right after installation and keeps no copy of your conversations. Retrieval is navigation, not answering: every hit carries (project, sessions, uuid, timestamp) so you can go read the original turn. Fully on-device: no API key and no cloud dependency. The transcripts are treated as strictly read-only. Claude Code deletes transcripts older than cleanupPeriodDays (30 days by default); raise it in ~/.claude/settings.json to keep more history searchable.",
   "author": {

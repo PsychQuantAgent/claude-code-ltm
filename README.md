@@ -29,7 +29,7 @@ claude-code-ltm 在查詢當下直接讀它，讓 Claude 能回頭讀自己的�
 
 ```bash
 # 1. 拿 binary。Developer ID 簽章 + notarized，Gatekeeper 直接放行
-curl -fL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.7.0/ltm -o ~/bin/ltm
+curl -fL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.7.1/ltm -o ~/bin/ltm
 chmod +x ~/bin/ltm
 
 # 2. 接上 Claude Code
@@ -39,7 +39,7 @@ claude mcp add --scope user --transport stdio claude-ltm -- ~/bin/ltm mcp
 要核對下載完整性（擋的是截斷，不是竄改——雜湊與 binary 走同一條 TLS）：
 
 ```bash
-curl -fsL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.7.0/ltm.sha256
+curl -fsL https://github.com/PsychQuantAgent/claude-code-ltm/releases/download/v0.7.1/ltm.sha256
 shasum -a 256 ~/bin/ltm
 ```
 
